@@ -1,6 +1,6 @@
 # Game Factory roadmap
 
-Draft for GitHub · 18 December 2026 · All releases below are planned. No release has passed its gate.
+18 December 2026 · [Pilot evidence and open checks](docs/pilot-2026-12-18.md). All releases below are planned. No release has passed its gate.
 
 The factory should turn an approved design into a playable game, then learn to work from an idea. Assembled is the first customer. The public distribution targets an MIT-first, open-source, account-free local path. Projects can opt into other providers.
 

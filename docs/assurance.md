@@ -1,6 +1,6 @@
 # Assurance and mystery shopper trials
 
-Target controls. The only implemented fixture today is the local note-location pair.
+Target controls. Current offline exercises cover the note-location pair and a [simulated review queue](mailbox.md).
 
 Independent Audit keeps expected outcomes and unseen variants outside worker search. Workers receive ordinary tasks through the normal interface. Synthetic identities, storage and simulated external services prevent real publication, spending or contact with players. Report simulated integrations and the actual cost of the test harness separately.
 
