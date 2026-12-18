@@ -1,9 +1,11 @@
+import hashlib
 import json
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 from zeroth.trial import CONTRACT, evaluate, observe
@@ -57,12 +59,22 @@ class JournalTests(unittest.TestCase):
 
     def test_modified_evidence(self):
         self.cli("demo")
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("UPDATE trials SET evidence = '{}'")
         self.assertFalse(self.cli("verify", 1)["ok"])
 
     def test_empty_journal(self):
         self.cli("demo")
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("DELETE FROM trials")
         self.assertFalse(self.cli("verify", 1)["ok"])
+
+    def test_recompute_even_when_digest_matches(self):
+        self.cli("demo")
+        with closing(sqlite3.connect(self.db)) as db, db:
+            row = json.loads(db.execute("SELECT evidence FROM trials").fetchone()[0])
+            row["observations"]["healthy"]["anchor"] = "elsewhere"
+            raw = json.dumps(row)
+            db.execute("UPDATE trials SET evidence=?, sha256=?",
+                       (raw, hashlib.sha256(raw.encode()).hexdigest()))
+        self.assertIn("Replayed", self.cli("verify", 1)["error"])
