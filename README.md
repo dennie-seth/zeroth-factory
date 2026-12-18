@@ -37,6 +37,8 @@ Verification also checks the ordered manifest and retained head before each appe
 
 Try the [offline review queue](docs/mailbox.md) to rehearse duplicate messages, timeouts and recovery with simulated roles.
 
+See the [supervised pilot report](docs/pilot-2026-12-18.md) for integration evidence and remaining V1 checks.
+
 ## Follow the work
 
 - [Roadmap](ROADMAP.md) · [Milestones](https://github.com/dennie-seth/zeroth-factory/milestones) · [Backlog](https://github.com/dennie-seth/zeroth-factory/issues)
