@@ -2,8 +2,10 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 from zeroth.journal import digest, run, verify
 
@@ -34,6 +36,29 @@ class LossTests(unittest.TestCase):
     def test_legacy(self):
         self.execute("CREATE TABLE trials(run_id TEXT PRIMARY KEY, evidence TEXT, sha256 TEXT)")
         self.blocked()
+
+    def test_zero_byte_loss(self):
+        self.path.touch()
+        self.blocked()
+
+    def test_atomic_first_write_and_rollback(self):
+        with patch("zeroth.journal.link", side_effect=RuntimeError):
+            self.assertRaises(RuntimeError, run, self.path)
+        self.assertFalse(self.path.exists())
+        run(self.path)
+        with patch("zeroth.journal.link", side_effect=[self.tip(), RuntimeError]):
+            self.assertRaises(RuntimeError, run, self.path)
+        self.assertEqual(verify(self.path)["runs"], 1)
+
+    def tip(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            return db.execute("SELECT tip FROM head").fetchone()[0]
+
+    def test_concurrent_first_write(self):
+        with ThreadPoolExecutor(4) as pool:
+            ids = {row["run_id"] for row in pool.map(run, [self.path] * 4)}
+        self.assertEqual(len(ids), 4)
+        self.assertEqual(verify(self.path)["runs"], 4)
 
     def test_manifest_loss(self):
         for sql in ("DELETE FROM manifest WHERE seq=2", "DELETE FROM head",

@@ -2,10 +2,13 @@
 
 import hashlib
 import json
+import os
 import sqlite3
+import tempfile
 import uuid
 from contextlib import closing
 from datetime import datetime, timezone
+from pathlib import Path
 
 from .trial import CONTRACT, EXPECTED, observe, score
 
@@ -71,6 +74,18 @@ def inspect(db):
     return count, tip
 
 
+def publish(path, writer):
+    """Expose a completed first transaction atomically, without overwriting a rival."""
+    path.parent.mkdir(exist_ok=True, parents=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as temp:
+        stage = Path(temp) / "new.sqlite"
+        writer(stage)
+        if os.name == "nt":
+            os.rename(stage, path)  # Windows refuses an existing destination.
+        else:
+            os.link(stage, path)
+
+
 def run(path):
     observations = {case: observe(case) for case in EXPECTED}
     checks = score(observations)
@@ -83,22 +98,35 @@ def run(path):
         "checks": checks,
     }, sort_keys=True)
     sha = digest(evidence)
-    path.parent.mkdir(exist_ok=True, parents=True)
-    fresh = not path.exists()
-    with closing(sqlite3.connect(path)) as db, db:
-        db.execute("BEGIN IMMEDIATE")
-        if fresh and not db.execute("SELECT 1 FROM sqlite_master").fetchone():
-            for sql in SCHEMA.values():
-                db.execute(sql)
-            db.execute("PRAGMA user_version=1")
-            count, tip = 0, ""
-        else:
-            count, tip = inspect(db)
-        entry = (count + 1, run_id, tip, sha)
-        db.execute("INSERT INTO trials VALUES (?,?,?)", (run_id, evidence, sha))
-        db.execute("INSERT INTO manifest VALUES (?,?,?,?)", entry)
-        db.execute("INSERT OR REPLACE INTO head VALUES (1,?,?)", (count + 1, link(*entry)))
+
+    def write(target, fresh=True):
+        uri = target.resolve().as_uri() + ("?mode=rwc" if fresh else "?mode=rw")
+        with closing(sqlite3.connect(uri, uri=True)) as db, db:
+            append(db, fresh, run_id, evidence, sha)
+
+    if path.exists():
+        write(path, False)
+    else:
+        try:
+            publish(path, write)
+        except FileExistsError:
+            write(path, False)
     return {"ok": checks == EXPECTED, "run_id": run_id, "checks": checks}
+
+
+def append(db, fresh, run_id, evidence, sha):
+    db.execute("BEGIN IMMEDIATE")
+    if fresh:
+        for sql in SCHEMA.values():
+            db.execute(sql)
+        db.execute("PRAGMA user_version=1")
+        count, tip = 0, ""
+    else:
+        count, tip = inspect(db)
+    entry = (count + 1, run_id, tip, sha)
+    db.execute("INSERT INTO trials VALUES (?,?,?)", (run_id, evidence, sha))
+    db.execute("INSERT INTO manifest VALUES (?,?,?,?)", entry)
+    db.execute("INSERT OR REPLACE INTO head VALUES (1,?,?)", (count + 1, link(*entry)))
 
 
 def verify(path):
