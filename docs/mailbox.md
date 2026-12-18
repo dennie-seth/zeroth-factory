@@ -30,3 +30,22 @@ A sweep runs once. It checks deadlines even with no new event. Compare the retur
 ## Remaining boundaries
 
 The CLI assumes a ready fake provider. Tests also exercise unavailable and unknown states. Identities, limits and clocks are simulated. Local file owners can alter state. A real coordinator still needs authenticated actors, a protected charter and revision source, provider receipts, a separate audit record, an independent heartbeat observer and explicit approval for scheduling. An offline drill cannot demonstrate billing safety or real provider recovery.
+
+## Independent receipt check
+
+Keep the submission key and the expected delivery deadline outside the worker. Run
+`python -m zeroth.observe --db PATH --key KEY --due UNIX_SECONDS` in a separate
+process. A zero exit requires a sweep no more than five minutes old and a direct
+pass before both deadlines. A heartbeat alone cannot satisfy the check. Inspect
+the JSON status for pending, overdue, late, missing, rejected or inconsistent
+evidence. Manual reconciliation remains distinct from observed delivery.
+The command opens an existing SQLite database read-only and never retries work.
+
+The independent delivery workflow passes two synthetic databases to a second
+GitHub-hosted runner. The receiver computes the expected key from the CI revision,
+a pinned contract and the reported fixture start time. Both samples simulate a
+recent sweep. One omits the final result. The build requires both classifications.
+A receiver delayed over five minutes fails the freshness check. The snapshots
+use simulated event times. The two jobs share a repository trust boundary.
+This tests cross-runner delivery and fault detection. Continuous independent
+monitoring of a live machine and notification delivery remain open.

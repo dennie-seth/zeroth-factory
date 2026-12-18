@@ -1,6 +1,6 @@
 # Operating model
 
-Target architecture · The [current executable](phase-0.md) covers a synthetic observation and replay only.
+Target architecture · The offline pilot covers [observation and replay](phase-0.md), [simulated handoffs and independent receipt checks](mailbox.md).
 
 ## One decision at a time
 
