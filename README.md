@@ -33,6 +33,10 @@ Use `python3` if that is your interpreter name. The first command inside the rep
 
 An empty journal, missing evidence or mismatched check fails verification. The demo uses a fixed fixture and a local evaluator. It has no live game server, AI provider, protected evidence store or autonomous worker. The [first game trial](docs/assembled.md) describes what must happen next.
 
+Verification also checks the ordered manifest and retained head before each append. For a legacy journal, keep the original and select a new path with `--db` for both commands. Existing empty files are rejected because truncation can leave zero bytes. These checks cannot detect a coordinated rewrite or restoration of an entire older database. Use local storage with atomic file creation and SQLite locking.
+
+Try the [offline review queue](docs/mailbox.md) to rehearse duplicate messages, timeouts and recovery with simulated roles.
+
 ## Follow the work
 
 - [Roadmap](ROADMAP.md) · [Milestones](https://github.com/dennie-seth/zeroth-factory/milestones) · [Backlog](https://github.com/dennie-seth/zeroth-factory/issues)
