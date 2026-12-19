@@ -48,3 +48,5 @@ See the [supervised pilot report](docs/pilot-2026-12-18.md) for integration evid
 - [Harness and security trials](docs/assurance.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 Original project code is available under the [MIT License](LICENSE). Users choose their own providers. An account-free local model path is a release requirement still to be demonstrated.
+
+See [Resuming a local sprint](docs/resume.md) for durable handoffs, quota waits and recovery.
