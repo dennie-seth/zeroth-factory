@@ -1,38 +1,54 @@
 # Game Factory roadmap
 
-18 December 2026 · [Pilot evidence and open checks](docs/pilot-2026-12-18.md). All releases below are planned. No release has passed its gate.
+19 December 2026 · [Capability audit](docs/capability-audit-2026-12-19.md) · [Pilot evidence and open checks](docs/pilot-2026-12-18.md). All releases below are planned. No release has passed its gate.
 
 The factory should turn an approved design into a playable game, then learn to work from an idea. Assembled is the first customer. The public distribution targets an MIT-first, open-source, account-free local path. Projects can opt into other providers.
 
-## Launch week · 21–27 December 2026
+## Factory first
 
-The stretch goal is a supervised V3 experiment by the end of the working week. Each date is a review point. Advance only on recorded evidence. If a gate fails, continue with the earliest failed requirement and publish the highest verified milestone in the weekly report. No weekend work or public release is assumed.
+The next deliverable is one approved task that Zeroth carries through a local worker to a playable change and an independent verdict. Keep Assembled in limited development. Its backlog supplies real assignments. Defer unrelated content and manual fixes made solely to pass a factory milestone.
 
-| Review point | Candidate | Required demonstration |
+Before accepting work, Team Builder records the capability under test, how another game could use it and what would survive replacing Assembled. If none applies, leave the item in the game backlog. Security, recovery and owner protections remain mandatory.
+
+Start with a weekly time allocation hypothesis of 70% for factory implementation, 20% for game trials run through the factory and 10% for independent assessment. Record actuals and repair costs. These percentages neither authorize spending nor cap mandatory checks.
+
+## Review week · 21–27 December 2026
+
+| Review | Deliverable | Evidence required |
 |---|---|---|
-| Mon 21 Dec | v0.1 · Baseline | Reproduce the starting build, identify missing integrations, freeze the charter, trial and resource limits. |
-| Tue 22 Dec | v1.0-rc.1 · Trust | Run the complete note trial, including deliberate failures, recovery and the account-free route. |
-| Wed 23 Dec | v2.0-rc.1 · Adaptation | Compare a controlled process change with the fixed V1 baseline, including rollback. |
-| Thu 24 Dec | v3.0-preview.1 · Idea to playable prototype | Take a fresh chat idea through a second small game project and replay the original project without leaking state. |
-| Fri 25 Dec | Asynchronous checkpoint | Record the highest verified stage, artifacts, blockers, costs and next decision. No owner meeting required. |
+| Mon 21 Dec | Freeze one small assignment | An isolated starter game, a failing player-action check, an approved plan, resource limits and a reviewer independent of implementation. |
+| Tue 22 Dec | Connect one worker | A local runner takes one claimed task, verifies its revision and permissions, invokes one allowed worker and retains the changed build. |
+| Wed 23 Dec | Verify delivery | A separate review opens the exact artifact, exercises the action and rejects the unchanged build and a broken control. |
+| Thu 24 Dec | Interrupt and recover | Stop between artifact creation and receipt. Reconcile on restart without duplicating work. Hold uncertain effects. |
+| Fri 25 Dec | Compare evidence | Report verified behavior, time and cost, missing checks, operator interventions and the next constraint. |
 
-These dates express priority, not a duration estimate. Baseline integration, available model capacity and human test availability are unknown. If the real game is blocked, use isolated fixtures for development and keep the integration gate open. Do not label a fixture-only run a successful Assembled trial.
+Dates are checkpoints. Carry forward unmet obligations. No weekend work or release is assumed. V2 research can proceed in isolation. V3 preview entry still requires both candidate gates.
+
+### First assignment and definition of done
+
+Use a small original local game with a locked exit. The starter build already has movement and an exit that stays closed. From an approved description the worker implements a collectible key. Freeze the acceptance checks separately before dispatch. The player must remain blocked before pickup, be able to leave after pickup and lose the key on restart. A permanently open exit must fail. A prebuilt solution, mocked result or manual implementation invalidates the production claim.
+
+Keep the first runner single-item and supervised. Inputs include project ID, source revision, plan and criteria versions, approved adapter, bounds and stop control. Queue text cannot supply executable commands. Bind the resulting artifact digest, attempt, checks, costs and independent verdict to those inputs. A completed message alone never accepts a build. Hold on missing evidence, changed inputs or exhausted limits. Keep the original build and restore it on rejection. The first task proves delivery on one starter project only.
+
+### Assembled readiness · separate product decision
+
+Retain the [two-client note trial](docs/assembled.md) as a mandatory Assembled integration check. The factory should own the adapter and produce the repair. Keep public release, board changes and live services outside this trial. A failure specific to this game blocks its acceptance. A failure of a shared capability also blocks the corresponding factory gate. A passing starter project cannot certify Assembled.
 
 ## Release gates
 
 ### v0.1 · Establish the baseline
 
-- Record exact build inputs, owners, start commands, test data and a clean run. Check whether two independent clients can already exchange a note through the test server.
+- Record exact build inputs, owners, start commands, test data and a clean run. Record the failing player action in the starter project and track the two-client Assembled baseline separately.
 - Freeze a versioned project charter with the player outcome, non-negotiable checks, owner-only decisions, stop control and spending limits. Keep enforcement outside worker write access.
 - Select one production item, a fixed team recipe, an independent plan reviewer and a final reviewer. Use the existing local board. Identify the authoritative record for each decision and effect.
 - Set the pilot budget and review window before dispatch. Track actual provider quotas, local machine time, cash and human time separately. Evaluate 70/20/10 as a starting hypothesis.
 
-**Evidence:** baseline report, approved trial manifest, identified gaps and a reproducible build. A missing server or client integration becomes the first production task.
+**Evidence:** baseline report, approved trial manifest, identified gaps and a reproducible build. Record missing customer integrations in the relevant project backlog.
 
 ### v1.0 · Trustworthy delivery
 
-- In Assembled, player A leaves a permitted note and disconnects. A fresh B later retrieves it at the intended anchor through the game. Compare neutral and useful messages in matched worlds. Record all assigned sessions, including failures. Keep human comprehension open until measured with people.
-- Reject a misplaced note with unchanged ID and text against an independently frozen expectation. Reject an incomplete review and stale approval. Preserve the accepted artifact, criteria version, checks and trace.
+- Deliver a real playable change from an approved plan through the factory. Record every assigned session including failures, separate new and returning players, and keep comprehension open until measured with people.
+- Reject an incorrect player outcome against independently frozen expectations, an incomplete review and a stale approval. Preserve the accepted artifact, criteria version, checks and trace. Keep the unchanged-ID misplaced note as a regression control in the Assembled trial.
 - Exercise pause, crash recovery, duplicate delivery, unavailable providers, spending reservations and a blocked decision alongside eligible work. No silent paid fallback. Verify an external observer detects missing delivery.
 - Run paired healthy and faulty mystery shopper cases in isolation. Check security, dependencies, licenses and actual package contents. Exercise the factory on a clean account-free local setup with real open models and a playable example.
 
@@ -40,8 +56,8 @@ These dates express priority, not a duration estimate. Baseline integration, ava
 
 ### v2.0 · Adaptive production
 
-- Keep V1 checks green. Give Team Builder a reproducible recurring failure, a fixed baseline and a bounded improvement budget. Require diagnosis, a comparison, independent verification and reversal on regression.
-- Demonstrate a useful change in team structure or model routing on held-out work at equal quality. Measure accepted output per constrained resource, review time, owner interruptions and delayed defects. A correctly rejected change proves the guardrail only.
+- Keep V1 checks green for promotion. Require Team Builder to propose stages, definitions of done, role assignments and a bounded escalation path for independent review before execution. Give Team Builder a reproducible recurring failure, a fixed baseline and a bounded improvement budget. Require diagnosis, a comparison, independent verification and reversal on regression.
+- Demonstrate a useful change in team structure or model routing on real held-out work at equal quality. A deterministic routing rehearsal cannot qualify. Include missed secondary findings and repair rounds in the comparison. Measure accepted output per constrained resource, review time, owner interruptions and delayed defects. A correctly rejected change proves the guardrail only.
 - Before stable V2, repeat on a second task class, exercise research and fresh review, compare retrieval strategies, and distinguish new from returning players. Add complexity only where justified. Verify recovery after a model or strategy change.
 
 **Evidence:** paired trial records, adopted and rejected changes, restored baseline and follow-up measurements. One promising comparison qualifies for a candidate review only.
@@ -51,7 +67,7 @@ These dates express priority, not a duration estimate. Baseline integration, ava
 **Preview entry:** the V1 and V2 candidate trials have passed, their evidence is independently accepted and a supervised pilot is authorized. A preview may precede long-duration validation. If stable V1 and V2 are required before any V3 execution, wait for both stable gates.
 
 - Give the factory an unseen idea for a small second game with one playable mechanic. It drafts its own design, acceptance conditions and production plan. Record any human design or implementation help. An intervention invalidates the corresponding autonomy claim.
-- Produce a runnable prototype, verify a player action and consequence, repair a seeded fault and retain the comparison. Switch back to Assembled and verify project isolation and correct resumption.
+- Produce a playable alpha with an independently verified core loop, verify a player action and consequence, repair a seeded fault and retain the comparison. Switch back to Assembled and verify project isolation and correct resumption.
 - For stable V3, require stable V1 and V2, repeat beyond the initial prototype, document human playtests and verify progression through alpha, beta and a release candidate. Define milestone criteria before production. Notify at alpha and beta, then continue eligible work. Public release and core concept changes require explicit owner approval.
 - Demonstrate sustained operation over a predeclared multi-month window, including recovery, budget resets, tool changes and periods without owner input. Preserve all interventions and unresolved exceptions. Never infer sustained reliability from a short preview.
 

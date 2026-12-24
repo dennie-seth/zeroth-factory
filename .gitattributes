@@ -1,1 +1,7 @@
 * text=auto eol=lf
+
+# Preserve byte-level trial inputs and replay evidence across checkouts.
+examples/lantern/* -text whitespace=cr-at-eol
+docs/trials/lantern.md -text whitespace=cr-at-eol
+docs/trials/v2-paired-2.md -text whitespace=cr-at-eol
+docs/trials/v2-detection.md -text whitespace=cr-at-eol
