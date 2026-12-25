@@ -59,7 +59,7 @@ SCHEMA = (
     " observed_at INTEGER NOT NULL, exhausted_at INTEGER, reset_at INTEGER, PRIMARY KEY(provider,window))",
     "CREATE TABLE budget(scope TEXT PRIMARY KEY, ceiling INTEGER NOT NULL)",
     "CREATE TABLE external(source TEXT PRIMARY KEY, provider TEXT NOT NULL, state TEXT NOT NULL,"
-    " observed_at INTEGER NOT NULL, max_age INTEGER NOT NULL)",
+    " observed_at INTEGER NOT NULL, max_age INTEGER NOT NULL, attention TEXT NOT NULL)",
     "CREATE TABLE event(seq INTEGER PRIMARY KEY, at INTEGER NOT NULL, kind TEXT NOT NULL,"
     " subject TEXT NOT NULL, key TEXT UNIQUE, data TEXT NOT NULL)",
     "CREATE TRIGGER event_frozen BEFORE UPDATE ON event BEGIN SELECT RAISE(ABORT,'append only'); END",
@@ -75,8 +75,12 @@ def _connect(path, mode):
     db = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=" + mode, uri=True, timeout=5,
                          isolation_level=None)
     db.row_factory = sqlite3.Row
-    db.execute("PRAGMA foreign_keys=ON")
-    db.execute("PRAGMA synchronous=FULL")
+    try:
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("PRAGMA synchronous=FULL")
+    except sqlite3.DatabaseError as error:
+        db.close()
+        raise ValueError(f"not an orchestrator store: {error}") from None
     return db
 
 
@@ -326,8 +330,13 @@ class Store:
         if old is None or (old["status"], old["reset_at"]) != (status, reset):
             self._event(db, now, "quota-" + status, provider, {"window": window, "reset_at": reset})
 
-    def observe_external(self, now, source, provider, state, observed_at, max_age):
-        """Record work outside this store that shares a provider lane, such as a board runner."""
+    def observe_external(self, now, source, provider, state, observed_at, max_age, attention=()):
+        """Record work outside this store that shares a provider lane, such as a board runner.
+
+        attention lists condition ids that its adapter wants tracked as one deduplicated notice.
+        """
+        require(type(attention) in (list, tuple) and len(attention) <= 16 and all(map(is_id, attention)),
+                "attention: condition ids required")
         require(is_id(source) and state in ("active", "idle", "unknown") and is_int(observed_at)
                 and observed_at <= now and is_int(max_age, 1), "invalid external observation")
         with self._write(now) as db:
@@ -335,8 +344,8 @@ class Store:
             old = db.execute("SELECT state,observed_at FROM external WHERE source=?", (source,)).fetchone()
             if old and old["observed_at"] > observed_at:
                 return False
-            db.execute("INSERT OR REPLACE INTO external VALUES(?,?,?,?,?)",
-                       (source, provider, state, observed_at, max_age))
+            db.execute("INSERT OR REPLACE INTO external VALUES(?,?,?,?,?,?)",
+                       (source, provider, state, observed_at, max_age, canon(sorted(set(attention)))))
             if old is None or old["state"] != state:
                 self._event(db, now, "external-" + state, source, {"provider": provider})
         return True
@@ -594,11 +603,11 @@ class Store:
                 "stop": first["stop"], "delivered": delivered}
 
     def due(self, now):
-        """Why a tick is needed: "completion" since the last tick, "periodic" fallback, or None."""
+        """Why a tick is needed: "completion" (own or external) since the last tick, "periodic" fallback, or None."""
         require(is_int(now), "now must be a non-negative integer epoch")
         with _transaction(self._db, "BEGIN") as db:
             last, every, seq = db.execute("SELECT last_tick,tick_seconds,tick_seq FROM meta").fetchone()
-            if db.execute("SELECT 1 FROM event WHERE seq>? AND kind='completed'", (seq,)).fetchone():
+            if db.execute("SELECT 1 FROM event WHERE seq>? AND kind IN ('completed','external-idle')", (seq,)).fetchone():
                 return "completion"
         return "periodic" if last is None or now >= last + every else None
 
@@ -711,6 +720,10 @@ class Store:
         counts = {s: sum(t["state"] == s for t in view["tasks"].values()) for s in ("ready", "active", "review", "held")}
         if counts["ready"] < view["low_water"]:
             out["planning-needed", "pool"] = counts
+        for ext in view["external"]:
+            found = json.loads(ext["attention"])
+            if found:
+                out["external-attention", ext["source"]] = {"reason": ",".join(found)}
         live = any(a["state"] in LIVE for a in view["attempts"])
         skipped = choice["skipped"]
         if counts["ready"] and len(skipped) == counts["ready"] and not live:
