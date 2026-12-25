@@ -20,3 +20,17 @@ Each project imports a 3 × 2 PNG. In row order the intended colors are red, gre
 The host froze the expected pixels and source digests before import. It checked the logs against that record separately. The substitution changed only the disposable generated texture. The restored file matched the original digest. No spontaneous engine failure was observed.
 
 This measures texture readback. Rendered appearance, independent scan evidence, a production caller and automatic rejection before replay remain unverified. These public controls must stay separate from hidden assessment cases.
+
+## A failed import can leave an old texture on disk
+
+25 December 2026 · Follow-up with the same headless build
+
+We repeated the import in three disposable projects. To reproduce this variation manually, use the probe's project and script with the first PNG. For a broken input, keep only the first 33 bytes of that PNG, through the end of the header chunk. For the warm cache, import the intact file first, then overwrite the source with those 33 bytes without clearing the cache. Run the headless import and the load script in separate processes. Compare source bytes before and after each step and inspect the generated texture directory.
+
+| Input | Import exit | Cached texture | Load script exit | Pixels returned |
+| --- | ---: | --- | ---: | ---: |
+| Intact, empty cache | 0 | Present | 0 | 6 |
+| Truncated, empty cache | 0 | Absent | 2 | 0 |
+| Truncated, warm cache | 0 | Same digest as the intact control | 2 | 0 |
+
+All source files stayed byte-identical during import and loading. The load script explicitly returns 2 when it cannot obtain a texture. Both broken runs reached that branch. The old file survived on disk but the loader refused it. Checking only the import exit code and file presence would have accepted the warm-cache failure. A preflight needs to verify that the current resource loads and that its pixels match the expected source before replay.
