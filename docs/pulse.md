@@ -9,3 +9,9 @@ Read `summary(path, int(time.time()))` from a separate process. Check the age ag
 For a 24-hour trial, require at least 86,400 continuous observed seconds, independently test recovery, and inspect the adapter and OS action for any path to model calls. A simulated day only tests arithmetic. A sleeping machine cannot monitor itself. Configure missed runs to resume at login or wake, and use a separate trusted observer if outage warnings are needed while the host is offline.
 
 Stop the schedule before archiving the private database. Removing the task leaves the journal intact.
+
+## Independent observation
+
+Run `zeroth.sentinel.inspect(path, now)` in another process. It reads the journal even when the minute task has stopped updating its cached report. Use a separate journal for this process. Only send a local alert for a persistent condition and rate-limit repeated alerts. Two jobs using one OS scheduler share its failure modes. An optional independent host can inspect a minimal last-seen timestamp, with the owner's permission.
+
+Pass only a login flag and timezone-aware expiration to `login_signal`. Check the expected provider and account type locally before doing so. An apparently current login says nothing about remaining capacity. When a window resets, request a fresh reading before dispatch. Never retain a raw account response.
