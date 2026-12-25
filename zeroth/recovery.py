@@ -8,20 +8,9 @@ Its only queue write is a single "done" on an active lease.
 import json
 import re
 
-from .delivery import digest, encode, require
+from .delivery import digest, encode, require, require_acceptance, require_reviewer
 
 PIN = re.compile(r"[0-9a-f]{64}")
-ACTOR = re.compile(r"[a-z][a-z0-9-]{0,31}")
-OLD_CHECKS = frozenset({"output", "passed"})
-EXT_CHECKS = frozenset({"output", "passed", "candidate", "starter", "opened"})
-PROBES = {"candidate": True, "starter": False, "opened": False}
-PROBE_KEYS = {
-    "candidate": {"ok", "actions", "cases", "states"},
-    "starter": {"ok", "path", "expected", "got"},
-    "opened": {"ok", "path", "expected", "got"},
-}
-REVIEW_KEYS = frozenset({"output", "checks", "actor", "verdict"})
-EXT_REVIEW_KEYS = REVIEW_KEYS | {"reasons"}
 
 
 def _job(task, attempt):
@@ -35,11 +24,6 @@ def _job(task, attempt):
     return status, job
 
 
-def _probes_ok(checks):
-    return all(type(checks[name]) is dict and set(checks[name]) in ({"ok"}, PROBE_KEYS[name])
-               and checks[name]["ok"] is want for name, want in PROBES.items())
-
-
 def _evidence(task, output_pin, acceptance_pin, reviewer):
     path = task.root / "acceptance.json"
     require(not path.is_symlink() and path.is_file(), "Missing or linked acceptance")
@@ -49,17 +33,7 @@ def _evidence(task, output_pin, acceptance_pin, reviewer):
     require(type(value) is dict and raw == encode(value), "Non-canonical acceptance")
     require(set(value) == {"checks", "review"}, "Unexpected acceptance fields")
     checks, review = value["checks"], value["review"]
-    require(type(checks) is dict and set(checks) in (OLD_CHECKS, EXT_CHECKS)
-            and checks["output"] == output_pin and checks["passed"] is True, "Checks failed")
-    extended = set(checks) == EXT_CHECKS
-    require(not extended or _probes_ok(checks), "Checks failed")
-    allowed = (REVIEW_KEYS, EXT_REVIEW_KEYS) if extended else (REVIEW_KEYS,)
-    require(type(review) is dict and set(review) in allowed
-            and ("reasons" not in review
-                 or (type(review["reasons"]) is str and review["reasons"].strip()))
-            and review["output"] == output_pin and review["checks"] == digest(encode(checks))
-            and review["verdict"] == "APPROVE" and review["actor"] == reviewer,
-            "Missing independent approval")
+    require_acceptance(checks, review, output_pin, reviewer)
 
 
 def finalize_retained(task, attempt, output_pin, acceptance_pin, reviewer, validate):
@@ -67,8 +41,7 @@ def finalize_retained(task, attempt, output_pin, acceptance_pin, reviewer, valid
     require(type(attempt) is int and attempt > 0, "Invalid attempt")
     require(all(isinstance(p, str) and PIN.fullmatch(p) for p in (output_pin, acceptance_pin)),
             "Full trusted pins required")
-    require(isinstance(reviewer, str) and ACTOR.fullmatch(reviewer) and reviewer != task.actor,
-            "Independent reviewer required")
+    require_reviewer(task.actor, reviewer)
     note = "output " + output_pin + " acceptance " + acceptance_pin
     status, job = _job(task, attempt)
     if job["state"] == "done":

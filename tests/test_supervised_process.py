@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from zeroth import audit_gate, availability, supervise, team
+from zeroth import audit_gate, availability, binding, supervise, team
 from zeroth import gate as gmod
 
 CTX = multiprocessing.get_context("spawn")
@@ -69,6 +69,15 @@ def _wake(db, ev, log, mode, q, entered=None, release=None):
     q.put((r["result"], r["reason"]))
 
 
+def _bound_wake(reg, store, paths, log, mode, now):
+    item = dict(paths, id="demo", task=TASK, catalog=CAT, failures=(), **_callbacks(log, mode))
+    av = availability.Availability.open(store)
+    try:
+        return binding.wake(reg, av, [item], now, PROVIDERS, lambda _: True)
+    finally:
+        av.close()
+
+
 def _defer(path):
     availability.Availability.open(path).defer("prov", 100, 10)
     os._exit(9)  # abrupt exit after commit; the cooldown must still be durable
@@ -116,6 +125,22 @@ class SupervisedProcess(unittest.TestCase):
 
     def audit(self, now=50):
         return audit_gate.inspect_run(self.db, self.ev, self.pid, 100, now)
+
+    def test_bound_restart_after_callback_exit_never_replays(self):
+        reg, store = self.root / "registry.db", self.root / "availability.db"
+        binding.create(reg)
+        availability.Availability.create(store).close()
+        paths = dict(plan_id=self.pid, ledger=os.path.realpath(self.db),
+                     folder=os.path.realpath(self.ev))
+        binding.bind(reg, **paths)
+        self.finish(self.start(_bound_wake, reg, store, paths, self.log, "exit", 1), 7)
+        self.assertEqual(self.calls(), ["plan_review"])
+        for now in (2, 3):
+            binding.bind(reg, **paths)
+            result = _bound_wake(reg, store, paths, self.log, "plain", now)
+            self.assertIsNone(result["dispatched"])
+            self.assertEqual(result["skipped"], [("demo", "started")])
+        self.assertEqual(self.calls(), ["plan_review"])
 
     def test_concurrent_wakes_overlap_and_restart_never_duplicate(self):
         entered, release, q = CTX.Event(), CTX.Event(), CTX.Queue()

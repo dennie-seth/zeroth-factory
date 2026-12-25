@@ -8,6 +8,7 @@ from threading import Barrier
 import unittest
 
 from zeroth.delivery import Delivery, digest, encode
+from zeroth.recovery import finalize_retained
 
 
 def job(root):
@@ -60,6 +61,34 @@ os._exit(73)
         restored.inspect(1, pin, validate)
         self.assertEqual(restored.complete(1, pin, validate, *approve(pin))["state"], "done")
         self.assertEqual((self.root / "calls").read_bytes(), b"1")
+
+    def test_process_exit_after_acceptance_before_done(self):
+        pin = self.produce()
+        checks, review = approve(pin)
+        expected = digest(encode(dict(checks=checks, review=review)))
+        # Stop the child at the real queue boundary. The parent retains both pins.
+        program = """
+import os, sys
+from pathlib import Path
+from zeroth.delivery import Delivery
+class Interrupted(Delivery):
+    def step(self, action, *args, **kwargs):
+        if action == "done":
+            os._exit(74)
+        return super().step(action, *args, **kwargs)
+import json
+task = Interrupted(Path(sys.argv[1]), "synthetic", "maker", "a"*40, "b"*64)
+task.complete(1, sys.argv[2], lambda _: None, *json.load(sys.stdin))
+"""
+        child = subprocess.run([sys.executable, "-B", "-c", program, str(self.root), pin],
+                               cwd=Path(__file__).resolve().parents[1], input=encode([checks, review]),
+                               capture_output=True, timeout=15)
+        self.assertEqual(child.returncode, 74, child.stderr)
+        self.assertEqual(self.task.step("status")["jobs"][0]["state"], "running")
+        for _ in range(2):
+            done = finalize_retained(job(self.root), 1, pin, expected, "peer", validate)
+            self.assertEqual(done["state"], "done")
+        self.assertEqual(sum(e["action"] == "done" for e in self.task.step("history")), 1)
 
     def test_missing_receipt_and_exact_restoration(self):
         pin = self.produce()

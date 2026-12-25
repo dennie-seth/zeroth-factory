@@ -12,3 +12,9 @@ Initialize once with `python -m zeroth.resume init`. An existing queue cannot be
 6. Use `pause` to prevent new claims and `resume` to reopen. Pause does not cancel an operation in progress. Stop the host schedule separately when finished.
 
 A host wake-up should inspect one eligible, authorized item at a time, skip completed work and stop on missing authority. Schedule only the intended project and time window. The CLI cannot wake a model, detect account resets, authenticate actors or guarantee exactly-once external effects. Local operators can edit the database. Do not store credentials or sensitive payloads.
+
+## Interrupted artifact acceptance
+
+If a supervised delivery stopped after writing `acceptance.json` and before committing `done`, use `finalize_retained` with the original attempt, independent output and acceptance digests, expected reviewer and trusted validator. A matching completed job can be read back. Only an active lease can be finalized. Preserve the evidence and reconcile manually if either digest is missing, the lease expired or an older receipt fails validation. Never regenerate the digests from the files under inspection or repeat the worker to repair the queue.
+
+`Delivery.complete` now checks the recovery format before writing acceptance. The basic checks contain only `output` and `passed`. Extended checks also require all three probes (`candidate`, `starter`, `opened`). Reviews contain `output`, `checks`, `actor` and `verdict`. Only extended reviews may include nonblank `reasons`. Use a distinct reviewer ID matching `[a-z][a-z0-9-]{0,31}`. Keep additional diagnostics separate from these receipts.

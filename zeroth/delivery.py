@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 import json
 import os
+import re
 from pathlib import Path
 
 from . import resume
@@ -26,6 +27,44 @@ def retain(path, data):
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+ACTOR = re.compile(r"[a-z][a-z0-9-]{0,31}")
+OLD_CHECKS = frozenset({"output", "passed"})
+EXT_CHECKS = frozenset({"output", "passed", "candidate", "starter", "opened"})
+PROBES = {"candidate": True, "starter": False, "opened": False}
+PROBE_KEYS = {
+    "candidate": {"ok", "actions", "cases", "states"},
+    "starter": {"ok", "path", "expected", "got"},
+    "opened": {"ok", "path", "expected", "got"},
+}
+REVIEW_KEYS = frozenset({"output", "checks", "actor", "verdict"})
+EXT_REVIEW_KEYS = REVIEW_KEYS | {"reasons"}
+
+
+def _probes_ok(checks):
+    return all(type(checks[name]) is dict and set(checks[name]) in ({"ok"}, PROBE_KEYS[name])
+               and checks[name]["ok"] is want for name, want in PROBES.items())
+
+
+def require_reviewer(actor, reviewer):
+    require(isinstance(reviewer, str) and ACTOR.fullmatch(reviewer) and reviewer != actor,
+            "Independent reviewer required")
+
+
+def require_acceptance(checks, review, output_pin, reviewer):
+    """Keep initial delivery and crash recovery on the same strict receipt formats."""
+    require(type(checks) is dict and set(checks) in (OLD_CHECKS, EXT_CHECKS)
+            and checks["output"] == output_pin and checks["passed"] is True, "Checks failed")
+    extended = set(checks) == EXT_CHECKS
+    require(not extended or _probes_ok(checks), "Checks failed")
+    allowed = (REVIEW_KEYS, EXT_REVIEW_KEYS) if extended else (REVIEW_KEYS,)
+    require(type(review) is dict and set(review) in allowed
+            and ("reasons" not in review
+                 or (type(review["reasons"]) is str and review["reasons"].strip()))
+            and review["output"] == output_pin and review["checks"] == digest(encode(checks))
+            and review["verdict"] == "APPROVE" and review["actor"] == reviewer,
+            "Missing independent approval")
 
 
 @dataclass(frozen=True)
@@ -103,10 +142,9 @@ class Delivery:
     def complete(self, attempt, expected, validate, checks, review):
         self.guard(attempt)
         self.inspect(attempt, expected, validate)
-        require(checks["output"] == expected and checks["passed"] is True, "Checks failed")
-        require(review["output"] == expected and review["checks"] == digest(encode(checks))
-                and review["verdict"] == "APPROVE" and review["actor"] != self.actor
-                and review["actor"], "Missing independent approval")
+        reviewer = review.get("actor") if type(review) is dict else None
+        require_reviewer(self.actor, reviewer)
+        require_acceptance(checks, review, expected, reviewer)
         evidence = encode(dict(checks=checks, review=review))
         retain(self.root / "acceptance.json", evidence)
         self.guard(attempt)

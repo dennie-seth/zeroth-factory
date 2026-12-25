@@ -39,6 +39,21 @@ class TestDelivery(unittest.TestCase):
         result = self.task.complete(1, pin, validate, checks, review)
         self.assertEqual(result["state"], "done")
 
+    def assert_unrecoverable_rejected(self, extra, actor):
+        pin = self.produce()
+        checks = dict(output=pin, passed=True, **extra)
+        review = dict(actor=actor, verdict="APPROVE", output=pin, checks=digest(encode(checks)))
+        with self.assertRaises(ValueError):
+            self.task.complete(1, pin, validate, checks, review)
+        self.assertFalse((self.root / "acceptance.json").exists())
+        self.assertEqual(self.task.step("status")["jobs"][0]["state"], "running")
+
+    def test_reject_unknown_check_before_writing(self):
+        self.assert_unrecoverable_rejected({"lint": True}, "peer")
+
+    def test_reject_invalid_reviewer_before_writing(self):
+        self.assert_unrecoverable_rejected({}, "Alice")
+
     def test_pause_and_stale_attempt(self):
         with self.assertRaises(ValueError):
             self.task.produce(2, self.fail, validate, lambda: None)
