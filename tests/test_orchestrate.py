@@ -291,6 +291,24 @@ class OutcomeTests(Base):
         self.s.observe_quota(2002, "p", "w", "available", 2002)
         self.assertEqual(self.tick(2002)["dispatched"]["state"], "running")
 
+    def test_normal_rollover_and_next_window(self):
+        self.add()
+        self.s.observe_quota(1000, "p", "w", "available", 1000, 1100)
+        self.assertEqual(self.tick(1100)["skipped"]["a"], ["quota-verify-reset:w"])
+        self.s.observe_quota(1100, "p", "w", "available", 1100, 1200)
+        self.assertEqual(self.tick()["dispatched"]["state"], "running")
+
+    def test_scheduler_reads_clock_inside_write_lock(self):
+        self.add()
+        locked = []
+
+        def clock():
+            locked.append(self.s._db.in_transaction)
+            return self.now
+
+        self.s.tick(clock, {"run": self.launch}, lambda i: True)
+        self.assertTrue(locked and all(locked))
+
     def test_reset_is_never_shortened_and_must_be_credible(self):
         q = lambda *a: self.s.observe_quota(self.now, "p", "w", *a)  # noqa: E731
         self.add()
@@ -520,6 +538,27 @@ class RecoveryTests(Base):
         self.tick(1000 + LAUNCH_GRACE)
         self.assertEqual(self.s.status(self.now)["attempts"][0]["reason"], "no-launch-receipt")
         self.assertEqual(len(self.calls), 1)
+
+    def test_revoke_during_uncertain_launch(self):
+        self.crash("launch")
+        self.s.recover(1001)
+        with self.assertRaises(ValueError):
+            self.s.revoke(1002, "guard", "typo")
+        self.s.revoke(1002, "guard", "a")
+        self.s.reconcile(1003, lambda i: {"state": "running", "handle": "h", "evidence": E[1]})
+        self.assertNotEqual(self.s.status(1003)["attempts"][0]["state"], "running")
+
+    def test_lookup_cannot_overwrite_concurrent_completion(self):
+        self.crash("launch")
+        self.s.recover(1001)
+        did = self.calls[0]["dispatch"]
+
+        def lookup(info):
+            self.s.complete(1002, did, "ok", E[2], actual=1)
+            return {"state": "dead", "evidence": E[3]}
+
+        self.assertEqual(self.s.reconcile(1002, lookup), {did: "changed"})
+        self.assertEqual(self.s.status(1002)["tasks"]["a"]["state"], "done")
 
     def test_reconcile_answers(self):
         cases = [({"state": "unknown"}, "unknown", "active"), (None, "unknown", "active"),

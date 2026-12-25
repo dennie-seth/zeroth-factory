@@ -159,12 +159,18 @@ class Store:
 
     @contextlib.contextmanager
     def _write(self, now):
-        require(is_int(now), "now must be a non-negative integer epoch")
+        with self._timed_write(lambda: now) as (db, _):
+            yield db
+
+    @contextlib.contextmanager
+    def _timed_write(self, clock):
         with _transaction(self._db) as db:
+            now = clock()
+            require(is_int(now), "now must be a non-negative integer epoch")
             high = db.execute("SELECT high FROM meta").fetchone()[0]
             require(now >= high, "clock moved backwards")
             db.execute("UPDATE meta SET high=?", (now,))
-            yield db
+            yield db, now
 
     @staticmethod
     def _event(db, now, kind, subject, data=None, key=None):
@@ -223,9 +229,10 @@ class Store:
         """Withdraw authority at once. In-flight work cannot be recalled, so it goes to reconciliation."""
         require(is_id(actor), "actor required")
         with self._write(now) as db:
-            db.execute("UPDATE permit SET revoked=1 WHERE task=?", (task,))
+            require(db.execute("UPDATE permit SET revoked=1 WHERE task=?", (task,)).rowcount == 1,
+                    "unknown permit")
             db.execute("UPDATE attempt SET hard_due=min(hard_due,?) WHERE task=? AND state IN"
-                       " ('started','running','stalled')", (now, task))
+                       " ('started','running','stalled','unknown')", (now, task))
             self._event(db, now, "revoked", task, {"actor": actor})
 
     # Tasks
@@ -321,6 +328,13 @@ class Store:
             spent = max(spent or 0, observed_at)
             if reset_at is not None and observed_at < reset_at <= observed_at + MAX_RESET:
                 reset = max(reset or 0, reset_at)
+        elif status in ("available", "low") and (not old or observed_at >= old["observed_at"]):
+            if spent is None or observed_at >= max(spent + 1, reset or 0):
+                spent = None
+                if reset_at is not None and observed_at < reset_at <= observed_at + MAX_RESET:
+                    reset = min(reset, reset_at) if reset and reset > observed_at else reset_at
+                elif reset is not None and observed_at >= reset:
+                    reset = None
         rank = schedule.QUOTA.index
         if old and (old["observed_at"] > observed_at
                     or (old["observed_at"] == observed_at and rank(old["status"]) > rank(status))):
@@ -433,7 +447,7 @@ class Store:
             self._sweep(db, now)
 
     def complete(self, now, dispatch_id, outcome, evidence, *, actual=None, failure=None,
-                 window=None, reset_at=None):
+                 window=None, reset_at=None, _expected=None):
         """Durably record one completion. An exact repeat is a no-op, a different one is a conflict.
 
         ok needs a separate verdict when the spec asks for review. failed needs a failure of the form
@@ -451,6 +465,8 @@ class Store:
         record = digest([outcome, evidence, actual, failure, window, reset_at])
         with self._write(now) as db:
             att = self._attempt(db, dispatch_id)
+            if _expected is not None and att["state"] != _expected:
+                return {"applied": False, "reason": "changed"}
             if att["state"] == "settled" and att["record"] == record:
                 return {"applied": False, "reason": "duplicate"}
             if att["state"] in ("settled", "released", "reserved"):
@@ -527,14 +543,14 @@ class Store:
         state = found.get("state") if type(found) is dict else None
         if state == "completed":
             require(set(found) == {"state", "result"} and type(found["result"]) is dict, "malformed result")
-            done = self.complete(now, att["id"], **found["result"])
+            done = self.complete(now, att["id"], _expected=att["state"], **found["result"])
             return done["reason"] or "completed"
         if state not in ("unissued", "running", "dead") or not is_hex(found.get("evidence")):
             return "unknown"
         if state == "dead":
-            self.complete(now, att["id"], "failed", found["evidence"],
-                          failure={"class": "worker-died", "artifact": found["evidence"]})
-            return "dead"
+            done = self.complete(now, att["id"], "failed", found["evidence"], _expected=att["state"],
+                                 failure={"class": "worker-died", "artifact": found["evidence"]})
+            return done["reason"] or "dead"
         with self._write(now) as db:
             row = self._attempt(db, att["id"])
             if row["state"] != att["state"]:
@@ -582,8 +598,7 @@ class Store:
                 "callbacks must map ids to callables")
         require(callable(clock) and callable(preflight) and (notify is None or callable(notify)),
                 "clock, preflight and notify must be callable")
-        now = clock()
-        with self._write(now) as db:
+        with self._timed_write(clock) as (db, now):
             # Read before any work, so a completion that arrives during this tick requests another one.
             db.execute("UPDATE meta SET last_tick=?,tick_seq=(SELECT coalesce(max(seq),0) FROM event)", (now,))
             self._sweep(db, now)
@@ -594,11 +609,10 @@ class Store:
             if result["state"] not in ("refused", "ineligible"):
                 break
             refused[task], result = result["reason"], None
-        now = clock()
-        with self._write(now) as db:
+        with self._timed_write(clock) as (db, now):
             final = schedule.choose(self._view(db), now, callbacks)
             self._notices(db, now, final)
-        delivered = self._deliver(now, notify, final["stop"] in ("paused", "window-ended")) if notify else 0
+        delivered = self._deliver(clock, notify, final["stop"] in ("paused", "window-ended")) if notify else 0
         return {"at": now, "dispatched": result, "refused": refused, "skipped": final["skipped"],
                 "stop": first["stop"], "delivered": delivered}
 
@@ -625,8 +639,8 @@ class Store:
         return {"trigger": trigger, "ticks": ticks, "due": self.due(clock())}
 
     def _dispatch(self, clock, callbacks, preflight, task):
-        with self._write(clock()) as db:
-            now, view = db.execute("SELECT high FROM meta").fetchone()[0], self._view(db)
+        with self._timed_write(clock) as (db, now):
+            view = self._view(db)
             picked = schedule.choose(view, now, callbacks)
             if task not in picked["order"]:
                 return {"task": task, "state": "ineligible", "reason": picked["stop"] or "changed"}
@@ -641,8 +655,7 @@ class Store:
             live = preflight(json.loads(canon(info))) is True
         except Exception:
             live = False
-        with self._write(clock()) as db:
-            now = db.execute("SELECT high FROM meta").fetchone()[0]
+        with self._timed_write(clock) as (db, now):
             att, view = self._attempt(db, did), self._view(db, without=did)
             if att["state"] != "reserved":
                 return {"task": task, "state": "ineligible", "reason": "reservation-changed"}
@@ -662,13 +675,13 @@ class Store:
             receipt, error = callbacks[spec["callback"]](json.loads(canon(info))), None
         except Exception as caught:
             receipt, error = None, "callback-raised:" + type(caught).__name__
-        return self._receipt(clock(), task, did, receipt, error)
+        return self._receipt(clock, task, did, receipt, error)
 
-    def _receipt(self, now, task, did, receipt, error):
+    def _receipt(self, clock, task, did, receipt, error):
         good = (type(receipt) is dict and set(receipt) == {"accepted", "handle"}
                 and type(receipt["accepted"]) is bool
                 and (is_id(receipt["handle"]) if receipt["accepted"] else receipt["handle"] is None))
-        with self._write(now) as db:
+        with self._timed_write(clock) as (db, now):
             att = self._attempt(db, did)
             late = att["state"] == "started" and now >= min(att["started_at"] + LAUNCH_GRACE, att["hard_due"])
             if late:
@@ -752,7 +765,7 @@ class Store:
         for (kind, subject), data in sorted(want.items()):
             row = have.get((kind, subject))
             # The source identifies one occurrence. A second lost attempt is news, a changed count is not.
-            source = data.get("dispatch") or data.get("reason") or ""
+            source = data.get("dispatch") or data.get("reason") or canon(data.get("reasons", []))
             if row is None:
                 db.execute("INSERT INTO notice VALUES(?,?,?,1,1,0,?,?,?,NULL,0)",
                            (kind, subject, source, canon(data), now, now))
@@ -778,7 +791,7 @@ class Store:
                 db.execute("UPDATE notice SET open=0,seen_at=? WHERE kind=? AND subject=?", (now, kind, subject))
                 self._event(db, now, "notice-closed", kind, {"subject": subject})
 
-    def _deliver(self, now, notify, frozen, limit=20):
+    def _deliver(self, clock, notify, frozen, limit=20):
         """At least once, with a stable key. The host deduplicates on that key."""
         done = 0
         fresh = [n for n in self.notices() if n["delivered_at"] is None and not (frozen and n["kind"] not in SAFETY)]
@@ -787,7 +800,7 @@ class Store:
                 taken = notify(json.loads(canon(note))) is True
             except Exception:
                 taken = False
-            with self._write(now) as db:
+            with self._timed_write(clock) as (db, now):
                 db.execute("UPDATE notice SET tries=tries+1,delivered_at=? WHERE kind=? AND subject=? AND generation=?",
                            (now if taken else None, note["kind"], note["subject"], note["generation"]))
             done += taken

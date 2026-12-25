@@ -51,7 +51,7 @@ def report(snapshot, now, ends_at, quota="unknown", exclude=(), progress_due=Non
                        ends_at=ends_at, active_runs=snapshot["health"].get("activeRuns"), exclude=exclude,
                        quota=quota, progress_due=progress_due)
     poller = snapshot["poller"]
-    pending = poller["enabled"] and poller["running"] and view["ready"]
+    pending = poller["enabled"] and poller["running"] and (view["ready"] or "reserved" in view["blocked"].values())
     unsure = {"observation-unreliable", "reconcile-worker"} & set(view["reasons"])
     lane = "unknown" if unsure else "active" if view["active"] or pending else "idle"
     return {**view, "lane": lane, "observed_at": snapshot["observed_at"],

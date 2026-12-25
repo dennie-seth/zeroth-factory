@@ -2,7 +2,7 @@
 from datetime import datetime
 import sqlite3
 
-from .pulse import summary
+from .pulse import NO_OBSERVATION, summary
 
 
 def login_signal(logged_in, expires, now, *, warn=86400):
@@ -32,9 +32,10 @@ def inspect(db, now):
     alerts = set()
     if data["stale"]:
         alerts.add("monitor-stale")
-    for code in data["recent_flags"]:
-        if code in ("observer-failed", "unavailable", "observation-unreliable", "receipt-hold",
-                    "progress-overdue", "reconcile-worker", "scheduler-overdue", "queue-reconcile",
-                    "queue-verify-quota", "backup-differs", "backup-unknown", "eligible-work-idle"):
-            alerts.add(code)
+    if data["interrupted"]:
+        alerts.add("monitor-interrupted")
+    quiet = {"login-current", "quota-available", "quota-unknown", "quota-waiting",
+             "window-ended", "progress-unknown", "ready-ineligible", "needs-vetting",
+             "empty-queue", "queue-acknowledged-reconcile", "backup-current"}
+    alerts.update(code for code in data["recent_flags"] if code in NO_OBSERVATION or code not in quiet)
     return sorted(alerts)

@@ -47,6 +47,7 @@ class ReportTests(unittest.TestCase):
         f = Fixture()
         f.rows = [row(1, "ready")]
         self.assertEqual(f.report()["lane"], "active")
+        self.assertEqual(f.report(exclude=["T-0001"])["lane"], "active")
         f.poller["enabled"] = False
         self.assertEqual(f.report()["lane"], "idle")
         f.poller["enabled"] = True

@@ -5,6 +5,9 @@ from pathlib import Path
 import sqlite3
 
 
+NO_OBSERVATION = frozenset({"unavailable", "board-unavailable", "observation-unreliable", "paused"})
+
+
 def tick(path, now, observe, *, grace=90):
     """Reserve a slot before a bounded, read-only observation. Preserve failed ticks."""
     if type(now) is not int or now < 0 or type(grace) is not int or grace < 1:
@@ -63,7 +66,7 @@ def summary(path, now, *, grace=90):
             start = None
         counts[state] = counts.get(state, 0) + 1
         flags = set(json.loads(data))
-        if state != "observed" or flags.intersection({"unavailable", "observation-unreliable", "paused"}):
+        if state != "observed" or flags.intersection(NO_OBSERVATION):
             start = None
         elif start is None:
             start = at
@@ -71,7 +74,11 @@ def summary(path, now, *, grace=90):
             key = ",".join(sorted(flags)) or "clear"
             seconds[key] = seconds.get(key, 0) + at - previous
         old_flags, previous = flags, at
-    stale = now - last > grace
+    # A reservation is not proof that the observer finished. Keep the last
+    # outcome visible while the next observation is in flight.
+    finished = next((row for row in reversed(rows) if row[1] != "started"), None)
+    stale = now - (finished[0] if finished else rows[0][0]) > grace
     return dict(first=rows[0][0], last=last, age=now-last, stale=stale, counts=counts,
-                recent_flags=json.loads(rows[-1][2]), gaps=len(gaps), gap_seconds=sum(gaps),
+                recent_flags=json.loads(finished[2]) if finished else [],
+                interrupted=bool(finished and finished[1] == "interrupted"), gaps=len(gaps), gap_seconds=sum(gaps),
                 sampled_seconds=seconds, continuous_seconds=0 if stale or start is None else last-start)

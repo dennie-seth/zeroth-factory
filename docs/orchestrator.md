@@ -35,7 +35,7 @@ A task is eligible only with no reason against it. `skipped` lists every reason 
 
 - **Time.** `hard_due` is the earliest of start plus `max_seconds`, the task deadline, grant expiry, known login expiry and the host window. Ends are exclusive. Work that cannot fit `min_seconds` before all of them is refused. If authority later ends sooner, the limit tightens at the next tick. It is never extended. `revoke` ends it at once.
 - **Budget.** Ceilings are cumulative. Unresolved work keeps its full reservation. A missing actual cost charges the full reservation.
-- **Quota.** Every configured window needs a fresh `available` reading. A reset time is kept and never shortened. When it passes, the reason changes from `quota-waiting` to `quota-verify-reset`. Only a reading taken at or after the reset clears it.
+- **Quota.** Every configured window needs a fresh `available` reading. An exhaustion deadline is never shortened. Even a positive reading expires at its next known rollover. When it passes, the reason changes from `quota-waiting` to `quota-verify-reset`. Only a reading taken at or after the reset clears it.
 - **Progress.** Only a higher sequence with evidence not seen before renews the deadline. A live process does not. A stalled attempt can resume through such a checkpoint within `hard_due`. A lost one cannot.
 - **Dependencies.** Only `done` satisfies one. With `review: true`, that needs `accept` from someone other than the actor, bound to the exact evidence digest.
 
@@ -89,4 +89,8 @@ An enabled board launcher with an eligible ready card also occupies the lane, be
 - Exactly-once external effects are impossible. The guarantee is at most one launch call per dispatch id and no automatic repeat after an uncertain one.
 - Restoring an old copy of the store can repeat a dispatch id. Launchers must keep their own record.
 - The store cannot detect a coordinated rewrite by someone with file access.
-- This module does not replace `gate`, `binding` or `supervise`. A callback can call `binding.wake` for plans that need reviewed steps.
+- The host must independently enforce authorization on every callback. Stalled and uncertain launches retain their concurrency slot until reconciled or lost.
+
+## Clock recovery
+
+Scheduler writes sample the clock under the write lock. For explicit timestamps, a concurrent newer write may reject a stale observation. Confirm the host clock and retry only an idempotent record with a fresh write time and the original evidence. Never retry the launch. If a future timestamp poisoned either journal, stop scheduling externally, preserve the database and sidecars, verify time independently and reconcile every outstanding dispatch before resuming. Wait for the recorded time or start a separately authorized store with reconciled budgets. Restart coverage from a clean observation.

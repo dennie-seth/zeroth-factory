@@ -97,7 +97,9 @@ def quota_reason(row, max_age, now):
     if row is None:
         return "quota-unknown"
     reset, spent = row["reset_at"], row["exhausted_at"]
-    if reset is not None and now < reset:
+    if spent is None and reset is not None and row["observed_at"] < reset <= now:
+        return "quota-verify-reset"
+    if spent is not None and reset is not None and now < reset:
         return "quota-waiting"
     if spent is not None and not (row["status"] in ("available", "low")
                                   and row["observed_at"] >= max(reset or 0, spent + 1)):
@@ -217,7 +219,7 @@ def stopped(view, now):
         return "paused"
     if now >= view["ends_at"]:
         return "window-ended"
-    live = sum(a["state"] in LIVE for a in view["attempts"])
+    live = sum(a["state"] in LIVE + ("stalled", "unknown") for a in view["attempts"])
     return "slots-busy" if live >= view["max_active"] else None
 
 

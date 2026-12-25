@@ -21,7 +21,7 @@ Pass only a login flag and timezone-aware expiration to `login_signal`. Check th
 Run `python -m examples.orchestrator_host` for an offline quota reset and two simulated jobs. For a real watchdog journal, run the following command with your first accepted tick in Unix seconds and a new destination directory.
 
 ```sh
-python -m zeroth.monitor_trial pulse.sqlite trial-001 --start 1798187407 --pause PAUSE
+python -m zeroth.monitor_trial pulse.sqlite trial-001 --start "$FIRST_ACCEPTED_UNIX_SECOND" --pause PAUSE
 ```
 
 The host binds just two local read operations to a separate store with a two-unit budget. The first computes observed coverage from the given baseline. Its completion triggers the health check without waiting for the next timer. The report folder retains the store and both results. The pause file blocks launch. An existing destination is never reused.
