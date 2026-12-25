@@ -217,6 +217,7 @@ class Store:
         with self._write(now) as db:
             require(self._task(db, task)["digest"] == spec_digest, "grant does not match the task spec")
             db.execute("INSERT OR REPLACE INTO permit VALUES(?,?,?,?,0)", (task, spec_digest, actor, expires_at))
+            self._cap_attempts(db, expires_at, task=task)
             self._event(db, now, "granted", task, {"digest": spec_digest, "expires_at": expires_at})
 
     def revoke(self, now, actor, task):
@@ -224,8 +225,7 @@ class Store:
         require(is_id(actor), "actor required")
         with self._write(now) as db:
             db.execute("UPDATE permit SET revoked=1 WHERE task=?", (task,))
-            db.execute("UPDATE attempt SET hard_due=min(hard_due,?) WHERE task=? AND state IN"
-                       " ('started','running','stalled')", (now, task))
+            self._cap_attempts(db, now, task=task)
             self._event(db, now, "revoked", task, {"actor": actor})
 
     # Tasks
@@ -296,6 +296,8 @@ class Store:
                         or (old["observed_at"] == observed_at and old["status"] != "ok")):
                 return False
             db.execute("INSERT OR REPLACE INTO auth VALUES(?,?,?,?)", (provider, status, observed_at, expires_at))
+            if expires_at is not None:
+                self._cap_attempts(db, expires_at, provider=provider)
             if old is None or old["status"] != status:
                 self._event(db, now, "auth-" + status, provider)
         return True
@@ -412,11 +414,18 @@ class Store:
                    (now + min(60 * 2 ** min(n, 6), 3600), att["task"]))
         self._move(db, now, att["task"], "ready", reason, dispatch=att["id"])
 
+    @staticmethod
+    def _cap_attempts(db, end, *, task=None, provider=None):
+        """Persist the shorter limit before another observation can replace it."""
+        db.execute("UPDATE attempt SET hard_due=min(hard_due,?),progress_due=min(progress_due,?)"
+                   " WHERE (task=? OR provider=?) AND state IN ('started','running','stalled','unknown')",
+                   (end, end, task, provider))
+
     def _tighten(self, db):
         """Authority that now ends sooner shortens a live attempt. Nothing ever extends one."""
         view = self._view(db)
         for att in view["attempts"]:
-            if att["state"] in ("started", "running"):
+            if att["state"] in ("started", "running", "stalled", "unknown"):
                 end = min(schedule.limits(view, view["tasks"][att["task"]]).values())
                 if end < att["hard_due"]:
                     db.execute("UPDATE attempt SET hard_due=?,progress_due=min(progress_due,?) WHERE id=?",

@@ -394,6 +394,40 @@ class BoundaryTests(Base):
                     self.tick(1001)
                     self.assertEqual(len(self.calls), launched)
 
+    def test_shorter_authority_survives_renewal_before_recovery(self):
+        for state in ("stalled", "unknown"):
+            for gate in ("grant", "auth", "revoke"):
+                with self.subTest(state=state, gate=gate):
+                    self.tearDown()
+                    self.setUp()
+                    sha = self.add()
+                    if state == "unknown":
+                        self.answer = lambda info: None
+                    self.tick()
+                    if state == "stalled":
+                        self.tick(1300)
+                    t = self.now + 1
+                    did = self.calls[0]["dispatch"]
+                    self.assertEqual(self.s.status(t)["attempts"][0]["state"], state)
+                    if gate == "grant":
+                        self.s.grant(t, "owner", "a", sha, t + 5)
+                    elif gate == "auth":
+                        self.s.observe_auth(t, "p", "ok", t, t + 5)
+                    else:
+                        self.s.revoke(t, "guard", "a")
+                    # A refresh before the next tick cannot extend the old attempt.
+                    self.s.grant(t + 1, "owner", "a", sha, 9000)
+                    self.s.observe_auth(t + 1, "p", "ok", t + 1, 9000)
+                    self.reopen()
+                    if state == "stalled":
+                        self.assertFalse(self.s.progress(t + 5, did, 1, E[1]))
+                    else:
+                        self.s.reconcile(t + 5, lambda _: {"state": "running", "handle": "h", "evidence": E[1]})
+                    row = self.s.status(t + 5)["attempts"][0]
+                    self.assertEqual(row["hard_due"], t if gate == "revoke" else t + 5)
+                    self.assertEqual(row["state"], state)
+                    self.assertEqual(len(self.calls), 1)
+
     def test_authority_that_shrinks_later_shortens_the_run(self):
         sha = self.add()
         did = self.tick()["dispatched"]["dispatch"]
