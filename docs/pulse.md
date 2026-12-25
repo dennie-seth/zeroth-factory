@@ -15,3 +15,15 @@ Stop the schedule before archiving the private database. Removing the task leave
 Run `zeroth.sentinel.inspect(path, now)` in another process. It reads the journal even when the minute task has stopped updating its cached report. Use a separate journal for this process. Only send a local alert for a persistent condition and rate-limit repeated alerts. Two jobs using one OS scheduler share its failure modes. An optional independent host can inspect a minimal last-seen timestamp, with the owner's permission.
 
 Pass only a login flag and timezone-aware expiration to `login_signal`. Check the expected provider and account type locally before doing so. An apparently current login says nothing about remaining capacity. When a window resets, request a fresh reading before dispatch. Never retain a raw account response.
+
+## Exercise a local handoff
+
+Run `python -m examples.orchestrator_host` for an offline quota reset and two simulated jobs. For a real watchdog journal, run the following command with your first accepted tick in Unix seconds and a new destination directory.
+
+```sh
+python -m zeroth.monitor_trial pulse.sqlite trial-001 --start 1798187407 --pause PAUSE
+```
+
+The host binds just two local read operations to a separate store with a two-unit budget. The first computes observed coverage from the given baseline. Its completion triggers the health check without waiting for the next timer. The report folder retains the store and both results. The pause file blocks launch. An existing destination is never reused.
+
+A true `coverage_day` only describes elapsed observation time. Review interruptions, active alerts and model usage separately before accepting a trial. Login freshness is independent of quota. The observer cannot renew credentials or decide to spend money.

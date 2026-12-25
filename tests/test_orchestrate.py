@@ -1,4 +1,7 @@
 """Store, dispatch and recovery checks with disposable databases, fake launchers and explicit time."""
+import contextlib
+import io
+import runpy
 import sqlite3
 import tempfile
 import threading
@@ -565,6 +568,17 @@ class RecoveryTests(Base):
         self.assertIsNone(self.tick(1003)["dispatched"])
         self.s.resume(1004, "owner")
         self.assertEqual(self.tick(1004)["dispatched"]["task"], "b")
+
+
+class ExampleTests(unittest.TestCase):
+    def test_host_example_waits_for_capacity_then_runs_in_order(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            out = runpy.run_path(str(Path(__file__).resolve().parents[1] / "examples" / "orchestrator_host.py"))["main"]()
+        self.assertEqual(out["launched"], ["build", "check"])
+        self.assertEqual(out["tasks"], {"build": "done", "check": "done"})
+        self.assertEqual(out["budget"], {"ceiling": 20, "committed": 6})
+        self.assertIn("planning-needed", out["notices"])
+        self.assertNotIn("reconcile", out["notices"])
 
 
 class NoticeTests(Base):
