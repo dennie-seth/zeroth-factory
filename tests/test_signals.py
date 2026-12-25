@@ -28,6 +28,13 @@ class ClaudeTests(unittest.TestCase):
                     {**event(), "rate_limit_info": []}):
             self.assertIsNone(signals.claude_event(bad))
 
+    def test_malformed_event_cannot_confirm_capacity(self):
+        for value in (0, 0.0, 1, "false", [], {}):
+            with self.subTest(value=value):
+                self.assertEqual(signals.claude_event(event(isUsingOverage=value))["status"], "unknown")
+                self.assertEqual(signals.claude_event(event(status=value))["status"], "unknown")
+        self.assertEqual(signals.claude_event(event(isUsingOverage=None))["status"], "available")
+
     def test_status_line(self):
         def got(five, seven=None):
             rows = signals.claude_statusline({"rate_limits": {"five_hour": five, "seven_day": seven}}, AT)
@@ -73,6 +80,16 @@ class CodexTests(unittest.TestCase):
         twice = {"usedPercent": 1, "windowDurationMins": 300, "resetsAt": AT + 50}
         self.assertEqual(self.limits(primary=twice), ["unknown", "unknown"])
         self.assertEqual([r["status"] for r in signals.codex_limits(None, AT)], ["unknown"] * 2)
+
+    def test_spending_flags_and_window_lengths_require_exact_types(self):
+        self.assertEqual(self.limits(spendControlReached=False), ["available", "available"])
+        for value in (0, 1, "true", "false", None, [], {}):
+            with self.subTest(value=value):
+                self.assertEqual(self.limits(spendControlReached=value), ["unknown", "unknown"])
+                self.assertEqual(self.limits(five=100, spendControlReached=value), ["exhausted", "unknown"])
+        for duration in (10080.0, "10080", [], {}):
+            row = {"usedPercent": 5, "windowDurationMins": duration, "resetsAt": AT + 50}
+            self.assertEqual(self.limits(primary=row), ["available", "unknown"])
 
     def test_login(self):
         got = lambda a: signals.codex_auth({"account": a}, AT)["status"]  # noqa: E731

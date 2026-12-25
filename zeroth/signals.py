@@ -38,10 +38,10 @@ def claude_event(event):
     window, at, reset = info["rateLimitType"], event["receivedAtMs"] // 1000, info.get("resetsAt")
     if not is_int(reset) or reset <= at:
         reset = None
-    status = info.get("status")
-    if status == "rejected" or info.get("isUsingOverage") is True:
+    status, overage = info.get("status"), info.get("isUsingOverage")
+    if status == "rejected" or overage is True:
         return _quota(window, "exhausted", at, reset)
-    if reset is None or info.get("isUsingOverage") not in (False, None):
+    if reset is None or type(status) is not str or (overage is not False and overage is not None):
         return _quota(window, "unknown", at)
     return _quota(window, {"allowed": "available", "allowed_warning": "low"}.get(status, "unknown"), at, reset)
 
@@ -112,13 +112,15 @@ def codex_limits(data, observed_at, low=LOW):
     found = {}
     for key in ("primary", "secondary"):
         row = snap.get(key)
-        name = MINUTES.get(row.get("windowDurationMins")) if type(row) is dict else None
+        duration = row.get("windowDurationMins") if type(row) is dict else None
+        name = MINUTES.get(duration) if is_int(duration) else None
         if name:
             reading = _used(name, row.get("usedPercent"), row.get("resetsAt"), observed_at, low)
             found[name] = reading if name not in found else _quota(name, "unknown", observed_at)
     out = [found.get(name) or _quota(name, "unknown", observed_at) for name in WINDOWS]
     allowed = data.get("ordinaryUsageAllowed")
-    blocked = snap.get("rateLimitReachedType") is not None or snap.get("spendControlReached") is True
+    # Older snapshots omit the flag. Only a literal false clears an explicit flag.
+    blocked = snap.get("rateLimitReachedType") is not None or snap.get("spendControlReached", False) is not False
     if allowed is True and not blocked:
         return out
     # Refused, but the source names no window. Keep real exhaustion and withhold the rest.

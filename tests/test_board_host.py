@@ -98,6 +98,14 @@ class StoreTests(unittest.TestCase):
         self.poll(1010)
         self.assertEqual(self.s.due(1010), "completion")
 
+    def test_invalid_card_status_never_means_idle(self):
+        self.assertEqual(self.poll(1000)["lane"], "idle")
+        for t, status in enumerate((None, [], {}, False, 0, "", "  "), 1001):
+            self.f.rows = [row(1, status)]
+            result = self.poll(t)
+            self.assertEqual(result["lane"], "unknown")
+            self.assertEqual(result["attention"], ["board-unavailable"])
+
     def test_failure_replaces_the_last_good_state(self):
         self.poll(1000)
 

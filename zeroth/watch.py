@@ -22,6 +22,8 @@ def board(rows, poller, *, now, observed_at, ends_at, active_runs,
         key = row["id"]
         if not re.fullmatch(r"T-[0-9]{4,8}", key) or key in states:
             raise ValueError("ambiguous card")
+        if type(row["status"]) is not str or not row["status"].strip():
+            raise ValueError("invalid card status")
         states[key] = row["status"]
     blocked, candidates, ready = {}, [], []
     for row in rows:
