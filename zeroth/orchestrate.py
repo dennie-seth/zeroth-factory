@@ -311,16 +311,31 @@ class Store:
         return row
 
     def _quota(self, db, now, provider, window, status, observed_at, reset_at):
-        """Keep the newest reading, and separately the latest exhaustion and longest credible reset."""
+        """Distinguish an exhaustion hold from the expiry of a positive reading."""
         require(status in schedule.QUOTA and is_int(observed_at) and observed_at <= now
                 and (reset_at is None or is_int(reset_at)), "invalid quota observation")
         require(window in json.loads(self._known(db, provider)["windows"]), "window not configured")
         old = db.execute("SELECT * FROM quota WHERE provider=? AND window=?", (provider, window)).fetchone()
         spent, reset = (old["exhausted_at"], old["reset_at"]) if old else (None, None)
+        boundary = reset_at if reset_at is not None and observed_at < reset_at <= observed_at + MAX_RESET else None
         if status == "exhausted":
+            # A later positive reading already verified this past reset. Replaying
+            # it must not turn the next ordinary rollover into a new hold.
+            if (old and old["status"] in ("available", "low") and old["observed_at"] > observed_at
+                    and boundary is not None and old["observed_at"] >= boundary):
+                return
+            if spent is None and boundary is not None:
+                reset = None
             spent = max(spent or 0, observed_at)
-            if reset_at is not None and observed_at < reset_at <= observed_at + MAX_RESET:
-                reset = max(reset or 0, reset_at)
+            if boundary is not None:
+                reset = max(reset or 0, boundary)
+        elif status in ("available", "low") and (not old or observed_at >= old["observed_at"]):
+            if spent is None or observed_at >= max(spent + 1, reset or 0):
+                spent = None
+                if reset is not None and observed_at >= reset:
+                    reset = None
+                if boundary is not None:
+                    reset = min(reset, boundary) if reset is not None else boundary
         rank = schedule.QUOTA.index
         if old and (old["observed_at"] > observed_at
                     or (old["observed_at"] == observed_at and rank(old["status"]) > rank(status))):

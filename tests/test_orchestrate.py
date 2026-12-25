@@ -291,6 +291,28 @@ class OutcomeTests(Base):
         self.s.observe_quota(2002, "p", "w", "available", 2002)
         self.assertEqual(self.tick(2002)["dispatched"]["state"], "running")
 
+    def test_replayed_exhaustion_does_not_capture_next_rollover(self):
+        self.add()
+        self.s.observe_quota(1500, "p", "w", "available", 1500, 1800)
+        self.s.observe_quota(1501, "p", "w", "exhausted", 1100, 1400)
+        self.reopen()
+        self.assertEqual(self.tick(1502)["dispatched"]["state"], "running")
+
+    def test_late_active_exhaustion_requires_fresh_reading_at_its_own_reset(self):
+        self.add()
+        self.s.observe_quota(1500, "p", "w", "available", 1500, 1800)
+        self.s.observe_quota(1501, "p", "w", "exhausted", 1100, 1700)
+        self.assertEqual(self.tick(1502)["skipped"]["a"], ["quota-waiting:w"])
+        self.assertEqual(self.tick(1700)["skipped"]["a"], ["quota-verify-reset:w"])
+        self.s.observe_quota(1700, "p", "w", "available", 1700, 1800)
+        self.assertEqual(self.tick()["dispatched"]["state"], "running")
+
+    def test_replay_preserves_positive_reading_expiry(self):
+        self.add()
+        self.s.observe_quota(1500, "p", "w", "available", 1500, 1800)
+        self.s.observe_quota(1501, "p", "w", "exhausted", 1100, 1500)
+        self.assertEqual(self.tick(1800)["skipped"]["a"], ["quota-verify-reset:w"])
+
     def test_reset_is_never_shortened_and_must_be_credible(self):
         q = lambda *a: self.s.observe_quota(self.now, "p", "w", *a)  # noqa: E731
         self.add()
