@@ -181,12 +181,27 @@ def limits(view, task):
     return {k: v for k, v in ends.items() if v is not None}
 
 
+def disputed(view, key):
+    """A later contradictory receipt taints the task and its downstream work."""
+    conflicts = {a["task"] for a in view["attempts"] if a.get("conflict")}
+    pending, seen = [key], set()
+    while conflicts and pending:
+        current = pending.pop()
+        if current in conflicts:
+            return True
+        if current in view["tasks"] and current not in seen:
+            seen.add(current)
+            pending.extend(view["tasks"][current]["spec"]["depends_on"])
+    return False
+
+
 def reasons(view, task, now, callbacks, looped):
     """Every reason that this ready task cannot start now. An empty list means eligible."""
     spec = task["spec"]
     held = {r for a in view["attempts"] if a["state"] in LIVE + UNCERTAIN
             for r in view["tasks"][a["task"]]["spec"]["resources"]}
     out = [None if spec["callback"] in callbacks else "callback-unknown",
+           "completion-conflict" if disputed(view, spec["id"]) else None,
            dependencies(view["tasks"], spec, looped),
            authorization(view["grants"].get(spec["id"]), task, now),
            "backoff" if now < task["not_before"] else None,
