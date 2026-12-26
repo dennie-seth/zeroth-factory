@@ -52,6 +52,17 @@ class ModelTests(unittest.TestCase):
                 raise Crash
             return None if rng.random() < .1 else {"accepted": True, "handle": "h"}
 
+        # Dispatch converts callback exceptions into unknown outcomes. Surface
+        # test failures outside that boundary, even if the host later crashes.
+        launch_errors = []
+
+        def checked_launch(info):
+            try:
+                return launch(info)
+            except Exception as error:
+                launch_errors.append(error)
+                raise
+
         def lookup(info):
             work = world.get(info["id"])
             if rng.random() < .3:
@@ -87,11 +98,13 @@ class ModelTests(unittest.TestCase):
                             " WHERE task.state='review' AND outcome='ok'").fetchall():
                         s.accept(now[0], "reviewer", att["task"], att["id"], att["evidence"], True)
                     try:
-                        s.pulse(lambda: now[0], {"run": launch}, lambda i: rng.random() < .9)
+                        s.pulse(lambda: now[0], {"run": checked_launch}, lambda i: rng.random() < .9)
                     except Crash:
                         s.close()
                         s = Store.open(path)
                         s.recover(now[0])
+                    if launch_errors:
+                        raise launch_errors[0]
                     status = s.status(now[0])
                     self.assertLessEqual(status["budget"]["*"]["committed"], 400)
                     self.assertLessEqual(len(status["attempts"]), 1)
