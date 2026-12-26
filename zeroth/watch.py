@@ -96,10 +96,11 @@ def queue(status, acknowledgments):
     return {"jobs": flags}
 
 
-def transition(previous, current):
+def transition(previous, current, *, prior_missing=()):
     """Compare consecutive observations. Count only adjacent confirmed idle samples."""
     if previous is None:
-        return {"changed": True, "idle_sample_seconds": None, "ended": [], "completed": []}
+        return dict(changed=True, idle_sample_seconds=None, ended=[], completed=[],
+                    missing_receipts=[], restored_receipts=[])
     elapsed = current["at"] - previous["at"]
     if elapsed <= 0:
         raise ValueError("clock did not advance")
@@ -108,9 +109,12 @@ def transition(previous, current):
         not set(s["reasons"]).intersection({"unavailable", "observation-unreliable",
                                            "reconcile-worker", "stopped"}) for s in (old, new))
     idle = reliable and all("eligible-work-idle" in s["reasons"] for s in (old, new))
-    completed = sorted(set(current["receipts"]) - set(previous["receipts"]))
-    return dict(changed=bool(completed) or old != new or previous["queue"] != current["queue"],
-                completed=completed,
+    before, after = set(previous["receipts"]), set(current["receipts"])
+    known = before.union(prior_missing)
+    return dict(changed=before != after or old != new or previous["queue"] != current["queue"],
+                completed=sorted(after - known),
+                missing_receipts=sorted(known - after),
+                restored_receipts=sorted((after - before) & known),
                 idle_sample_seconds=elapsed if idle and old["ready"] == new["ready"] else None,
                 ended=sorted(set(old["active"]) - set(new["active"])) if reliable else [])
 
@@ -124,8 +128,16 @@ def record(path, sample):
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("CREATE TABLE IF NOT EXISTS samples(at INTEGER PRIMARY KEY, data TEXT, delta TEXT)")
-        prior = db.execute("SELECT data FROM samples ORDER BY at DESC LIMIT 1").fetchone()
-        delta = transition(json.loads(prior[0]) if prior else None, sample)
+        prior = db.execute("SELECT data, delta FROM samples ORDER BY at DESC LIMIT 1").fetchone()
+        previous = json.loads(prior[0]) if prior else None
+        missing = json.loads(prior[1]).get("missing_receipts") if prior else []
+        if missing is None:
+            # Recover history once when opening an older journal mid-gap.
+            seen = set()
+            for (data,) in db.execute("SELECT data FROM samples"):
+                seen.update(json.loads(data)["receipts"])
+            missing = seen.difference(previous["receipts"])
+        delta = transition(previous, sample, prior_missing=missing)
         db.execute("INSERT INTO samples VALUES(?,?,?)",
                    (sample["at"], json.dumps(sample), json.dumps(delta)))
         return delta

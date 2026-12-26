@@ -1,4 +1,7 @@
+import json
+import sqlite3
 import tempfile
+from contextlib import closing
 import unittest
 from pathlib import Path
 
@@ -53,6 +56,42 @@ class Watch(unittest.TestCase):
                 record(path, sample)
             sample.update(at=3)
             self.assertFalse(record(path, sample)["changed"])
+
+    def test_missing_across_reopens_and_partial_restoration(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "watch.db"
+
+            def observe(at, *ids):
+                return record(path, dict(at=at, board=snapshot(), queue={}, receipts=list(ids)))
+
+            self.assertEqual(observe(1, "baseline")["completed"], [])
+            self.assertEqual(observe(2, "baseline", "a")["completed"], ["a"])
+            lost = observe(3)
+            self.assertTrue(lost["changed"])
+            self.assertEqual(lost["missing_receipts"], ["a", "baseline"])
+            self.assertFalse(observe(4)["changed"])
+            partial = observe(5, "a", "b")
+            self.assertEqual(partial["restored_receipts"], ["a"])
+            self.assertEqual(partial["completed"], ["b"])
+            self.assertEqual(partial["missing_receipts"], ["baseline"])
+            restored = observe(6, "baseline", "b", "a")
+            self.assertTrue(restored["changed"])
+            self.assertEqual(restored["completed"], [])
+            self.assertEqual(restored["missing_receipts"], [])
+            self.assertFalse(observe(7, "a", "b", "baseline")["changed"])
+
+    def test_legacy_journal_reopened_during_gap(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "watch.db"
+            sample = dict(board=snapshot(), queue={})
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute("CREATE TABLE samples(at INTEGER PRIMARY KEY, data TEXT, delta TEXT)")
+                for at, ids in enumerate((["a"], [], []), 1):
+                    data = json.dumps(dict(sample, at=at, receipts=ids))
+                    db.execute("INSERT INTO samples VALUES(?,?,?)", (at, data, "{}"))
+            delta = record(path, dict(sample, at=4, receipts=["a"]))
+            self.assertEqual(delta["restored_receipts"], ["a"])
+            self.assertEqual(delta["completed"], [])
 
     def test_idle_needs_two_confirmed_samples(self):
         old = dict(at=1, board=snapshot(quota="available"), queue={}, receipts=[])

@@ -12,6 +12,8 @@ An empty result indicates no observed problem in this snapshot. An overdue worke
 
 ## Supervised polling
 
+`watch.record` preserves each observed receipt list. Its delta lists previously seen identities that are absent in `missing_receipts` until they return. Returning identities appear in `restored_receipts` for that sample only. Only first sightings after the baseline count as `completed`. Opening an older journal rebuilds receipt history without rewriting earlier deltas. Callers using `transition` directly must pass the preceding delta's `missing_receipts` as `prior_missing` to retain history across gaps.
+
 A trusted host can call `watch.board` and `watch.queue` separately and persist a sample with `watch.record`. Include integer epoch seconds in `at`, the two reports in `board` and `queue`, and an independently verified cumulative list of assignment receipt identities in `receipts`. Keep this SQLite file private and separate from the work queue. The first sample establishes a baseline. Subsequent samples and changes commit together. Reconcile any missing receipt against the original reservation before continuing. A changed observation is never a launch instruction.
 
 The host compares worker and poller activity, excludes pending decisions, reservations and unresolved dependencies, and suggests up to five cards including the structurally ready pool. Recheck all admission rules before promotion. A disappearing active card signals an end to observed activity. Only a verified receipt can establish delivery. Review and acceptance remain separate steps. Idle estimates require two agreeing samples at most twenty minutes apart and independently verified capacity. Missing estimates remain unknown. Polling can miss activity between samples.
