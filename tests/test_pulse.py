@@ -48,6 +48,28 @@ class PulseTests(unittest.TestCase):
         self.assertEqual(result["continuous_seconds"], 0)
         self.assertEqual(result["sampled_seconds"], {})
 
+    def test_invalid_signal_collection_breaks_coverage(self):
+        for at, value in enumerate(("unavailable", "", b"", {}, {"ok": False}, None)):
+            with self.subTest(value=value):
+                row = tick(self.path, at, lambda: value)
+                self.assertEqual(row["state"], "failed")
+                self.assertEqual(row["flags"], ["observer-failed"])
+        for at, value in enumerate(([], set(), (), frozenset()), 6):
+            self.assertEqual(tick(self.path, at, lambda: value)["state"], "observed")
+        self.assertEqual(summary(self.path, 9)["continuous_seconds"], 3)
+
+    def test_bare_signal_midday_invalidates_full_day(self):
+        tick(self.path, 0, lambda: [])
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.executemany("INSERT INTO ticks VALUES(?,0,'observed','[]',0)",
+                           ((i,) for i in range(45, 43200, 45)))
+        tick(self.path, 43200, lambda: "unavailable")
+        tick(self.path, 43245, lambda: {"busy"})
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.executemany("INSERT INTO ticks VALUES(?,0,'observed','[]',0)",
+                           ((i,) for i in range(43290, 86401, 45)))
+        self.assertEqual(summary(self.path, 86400)["continuous_seconds"], 43155)
+
     def test_duplicate_and_late_result(self):
         tick(self.path, 0, lambda: [])
         self.assertIsNone(tick(self.path, 0, lambda: []))

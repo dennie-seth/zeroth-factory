@@ -1,5 +1,7 @@
 # Minute watchdog
 
+Return diagnostic codes in a list, tuple, set or frozenset. Use an empty collection for a successful observation with no signals. A bare string, mapping or other unsupported result records an observer failure and breaks continuous coverage.
+
 Use the operating system to call `zeroth.pulse.tick(path, now, observe)` once a minute in an unprivileged session. Give the observation a hard timeout shorter than one interval. The callback returns short diagnostic codes from a trusted adapter. Keep raw messages, personal data, commands and credentials out of these codes. The watchdog uses SQLite and the standard library. It does not contact a model or start a worker.
 
 Each invocation commits a start before sampling. An overlap within the 90 second tolerance skips the callback. After a longer gap the next invocation marks an unfinished observation interrupted and starts a fresh read. A late result cannot overwrite the newer tick. Only observations are safe to repeat. Keep dispatch receipts separate.

@@ -28,7 +28,10 @@ def tick(path, now, observe, *, grace=90):
                     db.execute("UPDATE ticks SET state='interrupted',changed=1 WHERE at=?", (prior[0],))
             db.execute("INSERT INTO ticks VALUES(?,?,'started','[]',0)", (now, gap))
         try:
-            flags = sorted(set(observe()))
+            signals = observe()
+            if type(signals) not in (list, tuple, set, frozenset):
+                raise ValueError("invalid signal collection")
+            flags = sorted(set(signals))
             if any(type(f) is not str or not f.isascii() or not f.replace('-', '').isalnum()
                    or len(f) > 64 for f in flags):
                 raise ValueError("invalid signal")
