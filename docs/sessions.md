@@ -23,6 +23,18 @@ Pass the complete result of the experimental recorder's `export_traces` to `repo
 
 For example, a process restart can leave an unknown gap between two timed segments. Their combined observed duration excludes the gap. Passing just the traces to the reader could make the completion look faster than it was. A launch without a start also needs separate investigation. Neither case can be faithfully represented by the basic trace format. The host remains responsible for authenticating the roster, build and recording before export.
 
+## Optional timing
+
+Pass `include_timing=True` to `report` or `report_export` for two extra fields per session.
+`elapsed_ms` measures time from the first event to the last observed event, including retries.
+It is zero for a start alone and null for a missing trace.
+`longest_gap_ms` measures the largest interval between consecutive events of any kind.
+It is null with fewer than two events. Neither field estimates time after the last event.
+
+A player who sends input every five seconds can still go a minute without reaching a milestone.
+The gap measures event spacing. It cannot tell whether the player was thinking or away.
+Completion times, stall counts and group totals stay unchanged.
+
 ## Synthetic check, 24 December 2026
 
 All five [frozen cases](trials/player-sessions.md) matched. Completion was 1/3 fresh, 1/1 returning and 0/1 unknown. The comparison stayed on hold due to one missing and one interrupted session. The initial implementation treated explicit null as missing. The revised reader rejects null and omits raw invalid values from errors. An absent key or empty list still counts as missing.

@@ -15,6 +15,30 @@ def measure(roster, traces, milestones=None, threshold=10000):
 
 
 class PlayerSessions(unittest.TestCase):
+    def test_optional_timing_preserves_existing_measures(self):
+        roster = [row(k) for k in "ABCDE"]
+        traces = {"A": [[500, "start"], [550, "input"], [570, "quit"]],
+                  "B": [[10, "start"], [50, "retry"], [70, "finish"]],
+                  "C": [[1, "start"], [1, "input"]], "D": [[4, "start"]]}
+        packet = dict(roster=roster, traces=traces, milestones=[], caveats=[])
+        timed = report_export(packet, 50, include_timing=True)
+        self.assertEqual(timed, report(roster, traces, [], 50, include_timing=True))
+        observed = [(s.pop("elapsed_ms"), s.pop("longest_gap_ms")) for s in timed["sessions"]]
+        self.assertEqual(observed, [(70, 50), (60, 40), (0, 0), (0, None), (None, None)])
+        self.assertEqual(timed, report_export(packet, 50))
+        with self.assertRaises(ValueError):
+            report_export(packet | {"caveats": ["gap"]}, 50, include_timing=True)
+        with self.assertRaises(ValueError):
+            report_export(packet, 50, include_timing="false")
+
+    def test_event_gap_and_progress_stall_are_distinct(self):
+        quiet = [[0, "start"], [120, "finish"]]
+        active = [[0, "start"], [40, "input"], [80, "input"], [120, "finish"]]
+        rows = report([row("A"), row("B")], {"A": quiet, "B": active}, [], 60,
+                      include_timing=True)["sessions"]
+        self.assertEqual([r["stalls"] for r in rows], [1, 1])
+        self.assertEqual([r["longest_gap_ms"] for r in rows], [120, 40])
+
     def test_export_requires_explicit_empty_caveats(self):
         packet = dict(roster=[row("A")], traces={"A": [[0, "start"], [3, "finish"]]},
                       milestones=["M"])

@@ -3,6 +3,7 @@
 Reports only structural measurements and makes no inference about enjoyment.
 """
 import re
+from itertools import pairwise
 
 _ID = re.compile(r'[A-Za-z0-9_-]{1,64}')
 _RESERVED = frozenset({'start', 'input', 'retry', 'finish', 'quit'})
@@ -79,17 +80,20 @@ def _measure(trace, marks, threshold):
     return 'completed', attempts, stalls, prev - start
 
 
-def report_export(packet, threshold_ms):
+def report_export(packet, threshold_ms, *, include_timing=False):
     """Read a complete recorder export only when its timing and coverage are known."""
     if type(packet) is not dict or set(packet) != {'roster', 'traces', 'milestones', 'caveats'}:
         raise ValueError('invalid session export')
     if type(packet['caveats']) is not list or packet['caveats']:
         raise ValueError('session export needs reconciliation')
-    return report(packet['roster'], packet['traces'], packet['milestones'], threshold_ms)
+    return report(packet['roster'], packet['traces'], packet['milestones'], threshold_ms,
+                  include_timing=include_timing)
 
 
-def report(roster, traces, milestones, threshold_ms):
+def report(roster, traces, milestones, threshold_ms, *, include_timing=False):
     """Validate inputs and return per-session, per-group, and hold results."""
+    if type(include_timing) is not bool:
+        raise ValueError('include_timing must be a boolean')
     if type(roster) is not list or type(traces) is not dict:
         raise ValueError('roster must be a list and traces a dict')
     if type(milestones) is not list:
@@ -123,8 +127,8 @@ def report(roster, traces, milestones, threshold_ms):
     confirmed = set()
     hold = not roster
     for entry in roster:
-        status, attempts, stalls, comp = _measure(
-            traces.get(entry['id'], []), marks, threshold_ms)
+        trace = traces.get(entry['id'], [])
+        status, attempts, stalls, comp = _measure(trace, marks, threshold_ms)
         who = (entry['project'], entry['player'])
         if who in confirmed and entry['exposure'] != 'returning':
             raise ValueError('exposure must be returning after prior start')
@@ -135,6 +139,10 @@ def report(roster, traces, milestones, threshold_ms):
         sessions.append({'id': entry['id'], 'status': status,
                          'attempts': attempts, 'stalls': stalls,
                          'completion_ms': comp})
+        if include_timing:
+            sessions[-1]['elapsed_ms'] = trace[-1][0] - trace[0][0] if trace else None
+            sessions[-1]['longest_gap_ms'] = max(
+                (b[0] - a[0] for a, b in pairwise(trace)), default=None)
         gkey = tuple(entry[k] for k in _GROUP)
         if gkey not in index:
             group = {k: entry[k] for k in _GROUP}
