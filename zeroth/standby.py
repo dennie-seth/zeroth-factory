@@ -11,14 +11,23 @@ def refill(catalog, jobs, minimum=3, target=5):
     return [key for key in catalog if key not in jobs][:target - ready]
 
 
-def classify(*, fresh, activity, pending, eligible, capacity):
-    """Separate missing activity from independently confirmed idle time."""
+def classify(*, fresh, activity, pending, eligible, capacity, blocker=None):
+    """Separate missing activity from independently confirmed idle time.
+
+    Set blocker only when the host confirms that all pending work is held
+    or requires an owner decision. An unverified eligibility flag alone
+    cannot establish that the entire queue is blocked.
+    """
     if fresh is not True or type(activity) is not bool:
         return "unknown"
     if activity:
         return "active"
     if pending is not True:
         return "unknown"
+    if blocker is not None:
+        if blocker not in ("all-held", "owner-decision") or eligible is not False:
+            return "unknown"
+        return "blocked"
     if capacity == "waiting":
         return "blocked"
     if capacity == "available" and eligible is True:

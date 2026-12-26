@@ -24,6 +24,30 @@ class StandbyTests(unittest.TestCase):
         ]:
             self.assertEqual(classify(**(args | changes)), expected)
 
+    def test_confirmed_blocker_stops_idle_alerts_until_work_can_resume(self):
+        args = dict(fresh=True, activity=False, pending=True, eligible=False, capacity="unknown")
+        self.assertEqual(classify(**args), "possible-idle")
+        for reason in ("all-held", "owner-decision"):
+            state = classify(**args, blocker=reason)
+            self.assertEqual(state, "blocked")
+            prior, _ = advance(None, 0, "possible-idle")
+            for now in range(180, 3780, 180):
+                prior, events = advance(prior, now, state)
+                self.assertEqual(events, [])
+            prior, events = advance(prior, 3780, "confirmed-idle")
+            self.assertEqual((prior["since"], events), (3780, []))
+
+    def test_blocker_requires_consistent_evidence(self):
+        args = dict(fresh=True, activity=False, pending=True, eligible=False,
+                    capacity="available", blocker="all-held")
+        for changes, expected in [
+            (dict(activity=True), "active"), (dict(activity=None), "unknown"),
+            (dict(fresh=False), "unknown"), (dict(pending=False), "unknown"),
+            (dict(eligible=True), "unknown"), (dict(blocker="unexpected"), "unknown"),
+            (dict(blocker=False), "unknown"), (dict(blocker=None), "possible-idle"),
+        ]:
+            self.assertEqual(classify(**(args | changes)), expected)
+
     def test_one_day_with_handoff_and_restarts(self):
         prior, notices, total = None, [], 0
         for now in range(0, 86401, 300):
