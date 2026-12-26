@@ -281,6 +281,29 @@ class OutcomeTests(Base):
     def test_retry_rejects_old_verdict_with_changed_evidence(self):
         self.check_retry_verdict(E[2])
 
+    def test_retry_verdict_waits_for_earlier_conflict_on_same_task(self):
+        first = self.start(review=True)
+        self.s.complete(self.now, first, "ok", E[1])
+        self.s.accept(self.now, "reviewer", "a", first, E[1], False)
+        self.s.requeue(self.now, "owner", "a", E[2])
+        current = self.tick()["dispatched"]["dispatch"]
+        self.s.complete(self.now, current, "ok", E[3])
+        self.assertEqual(self.s.complete(self.now, first, "ok", E[4])["reason"], "conflict")
+        self.reopen()
+        for approve in (True, False):
+            with self.assertRaises(ValueError):
+                self.s.accept(self.now, "reviewer", "a", current, E[3], approve)
+        self.assertEqual(self.state()["state"], "review")
+
+        self.add("b", review=True)
+        other = self.tick()["dispatched"]["dispatch"]
+        self.s.complete(self.now, other, "ok", E[5])
+        self.s.accept(self.now, "reviewer", "b", other, E[5], True)
+        self.assertEqual(self.state("b")["state"], "done")
+        self.s.clear_conflict(self.now, "owner", first, E[6])
+        self.s.accept(self.now, "reviewer", "a", current, E[3], True)
+        self.assertEqual(self.state()["state"], "done")
+
     def test_repeated_failure_and_attempt_cap_hold_the_task(self):
         did = self.start(max_attempts=3)
         self.fail(did)
