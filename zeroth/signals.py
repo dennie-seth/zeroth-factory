@@ -10,6 +10,7 @@ from .schedule import is_int, require
 
 WINDOWS = ("five_hour", "seven_day")
 MINUTES = {300: "five_hour", 10080: "seven_day"}
+WINDOW_SECONDS = {name: minutes * 60 for minutes, name in MINUTES.items()}
 LOW = 80  # percent used. At or above this no new work starts.
 
 
@@ -17,10 +18,14 @@ def _quota(window, status, observed_at, reset_at=None):
     return {"window": window, "status": status, "observed_at": observed_at, "reset_at": reset_at}
 
 
+def _valid_reset(window, reset_at, observed_at):
+    return is_int(reset_at) and 0 < reset_at - observed_at <= WINDOW_SECONDS[window]
+
+
 def _used(window, percent, reset_at, observed_at, low):
     """A percentage counts only for a window that was still open when it was observed."""
-    known = type(percent) in (int, float) and 0 <= percent < float("inf") and is_int(reset_at) and reset_at > observed_at
-    if not known:
+    known = type(percent) in (int, float) and 0 <= percent < float("inf")
+    if not known or not _valid_reset(window, reset_at, observed_at):
         return _quota(window, "unknown", observed_at)
     status = "exhausted" if percent >= 100 else "low" if percent >= low else "available"
     return _quota(window, status, observed_at, reset_at)
@@ -36,7 +41,7 @@ def claude_event(event):
     if type(info) is not dict or info.get("rateLimitType") not in WINDOWS or not is_int(event.get("receivedAtMs")):
         return None
     window, at, reset = info["rateLimitType"], event["receivedAtMs"] // 1000, info.get("resetsAt")
-    if not is_int(reset) or reset <= at:
+    if not _valid_reset(window, reset, at):
         reset = None
     status, overage = info.get("status"), info.get("isUsingOverage")
     if status == "rejected" or overage is True:

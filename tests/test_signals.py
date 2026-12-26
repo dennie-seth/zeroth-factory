@@ -11,6 +11,27 @@ def event(status="allowed", window="five_hour", reset=AT + 100, ms=AT * 1000 + 5
             "rate_limit_info": {"status": status, "rateLimitType": window, "resetsAt": reset, **kw}}
 
 
+class ResetTests(unittest.TestCase):
+    def test_reset_must_fit_the_reported_window(self):
+        for index, (window, minutes) in enumerate((("five_hour", 300), ("seven_day", 10080))):
+            for delta, expected in ((0, "unknown"), (minutes * 60, "available"), (minutes * 60 + 1, "unknown")):
+                with self.subTest(window=window, delta=delta):
+                    reset = AT + delta
+                    line = {"rate_limits": {window: {"used_percentage": 5, "resets_at": reset}}}
+                    row = {"usedPercent": 5, "windowDurationMins": minutes, "resetsAt": reset}
+                    limits = {"ordinaryUsageAllowed": True, "rateLimits": {"primary": row}}
+                    for reading in (signals.claude_event(event(window=window, reset=reset)),
+                                    signals.claude_statusline(line, AT)[index],
+                                    signals.codex_limits(limits, AT)[index]):
+                        self.assertEqual(reading["status"], expected)
+                        self.assertEqual(reading["reset_at"], reset if expected == "available" else None)
+
+    def test_overage_blocks_even_with_impossible_reset(self):
+        reading = signals.claude_event(event(isUsingOverage=True, reset=AT + 86400))
+        self.assertEqual(reading["status"], "exhausted")
+        self.assertIsNone(reading["reset_at"])
+
+
 class ClaudeTests(unittest.TestCase):
     def test_events(self):
         got = lambda **kw: signals.claude_event(event(**kw))  # noqa: E731
