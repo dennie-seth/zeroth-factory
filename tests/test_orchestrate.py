@@ -256,6 +256,31 @@ class OutcomeTests(Base):
         self.s.accept(1000, "reviewer", "a", did, E[1], True)
         self.assertEqual(self.tick()["dispatched"]["task"], "b")
 
+    def check_retry_verdict(self, evidence):
+        first = self.start(review=True)
+        self.add("b", depends_on=["a"])
+        self.s.complete(self.now, first, "ok", E[1])
+        self.s.accept(self.now, "reviewer", "a", first, E[1], False)
+        self.s.requeue(self.now, "owner", "a", E[3])
+        current = self.tick()["dispatched"]["dispatch"]
+        self.s.complete(self.now, current, "ok", evidence)
+        self.reopen()
+        for approve in (True, False):
+            with self.assertRaises(ValueError):
+                self.s.accept(self.now, "reviewer", "a", first, E[1], approve)
+        self.assertEqual(self.state()["state"], "review")
+        self.assertEqual(self.tick()["skipped"]["b"], ["dependency-waiting"])
+        self.s.accept(self.now, "reviewer", "a", current, evidence, True)
+        verdicts = [e["data"]["dispatch"] for e in self.s.events() if e["kind"] == "task-done"]
+        self.assertEqual(verdicts, [current])
+        self.assertEqual(self.tick()["dispatched"]["task"], "b")
+
+    def test_retry_rejects_old_verdict_with_identical_evidence(self):
+        self.check_retry_verdict(E[1])
+
+    def test_retry_rejects_old_verdict_with_changed_evidence(self):
+        self.check_retry_verdict(E[2])
+
     def test_repeated_failure_and_attempt_cap_hold_the_task(self):
         did = self.start(max_attempts=3)
         self.fail(did)

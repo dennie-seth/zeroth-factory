@@ -278,11 +278,13 @@ class Store:
         require(is_id(reviewer) and type(approve) is bool, "reviewer and verdict required")
         with self._write(now) as db:
             row, att = self._task(db, task), self._attempt(db, dispatch_id)
+            latest = db.execute("SELECT MAX(n) FROM attempt WHERE task=?", (task,)).fetchone()[0]
             require(row["state"] == "review" and att["task"] == task and att["outcome"] == "ok"
+                    and att["n"] == latest and att["state"] == "settled"
                     and not att["conflict"] and att["evidence"] == evidence, "verdict does not match the completed evidence")
             require(reviewer != json.loads(row["spec"])["actor"], "independent reviewer required")
             self._move(db, now, task, "done" if approve else "held", None if approve else "rejected",
-                       reviewer=reviewer, evidence=evidence)
+                       reviewer=reviewer, evidence=evidence, dispatch=dispatch_id)
 
     # Observations
 
