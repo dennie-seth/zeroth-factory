@@ -6,7 +6,7 @@
 - `documents`: a list of records shaped `[id, project_scope, status, access, text]`. Every field must be a nonblank string, and IDs must be globally unique across all records, including records that will be excluded. A malformed record or a duplicate ID raises a generic `ValueError("invalid input")`. The error never echoes IDs or text.
 - `question`, `scope`: nonblank strings.
 - `k`: an exact `int` from 1 to 20. Booleans are rejected.
-- `aliases`: either `None` (baseline mode) or a nonempty trusted dict that maps single words to canonical single words (hybrid mode). Matching is case-insensitive, words are ASCII alphanumeric, and stopwords are rejected.
+- `aliases` accepts `None` for baseline mode or a nonempty trusted dictionary for hybrid mode. Each key and value must contain only ASCII letters and digits before lowercasing. Matching is case-insensitive. Stopwords and duplicate keys after lowercasing are rejected.
 
 ## Behaviour
 1. All inputs are validated first. Any failure fails closed.
@@ -24,7 +24,7 @@ If three records score equally and only two fit, the first two IDs in ascending 
 
 ## Limitations
 - The matching is lexical only. It has no stemming, no phrase or proximity matching, no length normalization, and no semantic understanding.
-- Tokenization is ASCII-only, so non-English and accented words are split or dropped.
+- Document and query text is lowercased before ASCII tokenization. This can split or drop accented words. A character such as the Kelvin sign (U+212A) becomes `k` in text but is invalid in an alias.
 - The stopword list is small and fixed.
 - Aliases are single-word and non-transitive, and they must come from a trusted source.
 - Scores are internal and are not returned. They are not comparable across calls or corpora.

@@ -12,7 +12,7 @@ __all__ = ["search", "search_with_cutoff", "STOPWORDS"]
 
 _MSG = "invalid input"
 _TOKEN = re.compile(r"[a-z0-9]+")
-_WORD = re.compile(r"[a-z0-9]+\Z")
+_WORD = re.compile(r"[A-Za-z0-9]+")
 STOPWORDS = frozenset(
     """a an and are as at be but by can do does for from had has have he her
     his how i if in into is it its me my no not of on or our she so than that
@@ -48,9 +48,9 @@ def _validate_aliases(aliases):
     for alias, canonical in aliases.items():
         if not (isinstance(alias, str) and isinstance(canonical, str)):
             raise ValueError(_MSG)
-        a, c = alias.lower(), canonical.lower()
-        if not (_WORD.match(a) and _WORD.match(c)):
+        if not (_WORD.fullmatch(alias) and _WORD.fullmatch(canonical)):
             raise ValueError(_MSG)
+        a, c = alias.lower(), canonical.lower()
         if a in mapping or a in STOPWORDS or c in STOPWORDS:
             raise ValueError(_MSG)
         mapping[a] = c

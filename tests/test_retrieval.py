@@ -117,6 +117,16 @@ class SearchTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 search(DOCS, "car", scope="z10", k=1, aliases=a)
 
+    def test_aliases_require_ascii_before_lowercasing(self):
+        docs = [doc("a", "orbit")]
+        for lookup in (search, search_with_cutoff):
+            for aliases in ({"\u212a": "orbit"}, {"orbit": "\u212a"}, {"K": "orbit", "k": "path"}):
+                with self.subTest(lookup=lookup.__name__, aliases=aliases):
+                    with self.assertRaisesRegex(ValueError, "^invalid input$"):
+                        lookup(docs, "k", scope="z10", k=1, aliases=aliases)
+        self.assertEqual(search(docs, "k", scope="z10", k=1, aliases={"K": "ORBIT"}), ["a"])
+        self.assertEqual(search([doc("b", "\u212a")], "k", scope="z10", k=1), ["b"])
+
     def test_alias_hybrid(self):
         docs = [doc("a", "automobile repair"), doc("b", "bicycle repair")]
         self.assertEqual(search(docs, "car", scope="z10", k=5), [])
