@@ -11,6 +11,18 @@ def doc(i, text, scope="z10", status="active", access="public"):
 
 
 class CutoffTests(unittest.TestCase):
+    def test_equal_scores_from_different_term_frequencies(self):
+        # All five products equal 16. The first is 6 * 8/3 and the
+        # others are (8/3)**2 * 9/4, which can differ after rounding logs.
+        texts = ["red green", "blue gold pink", "green blue pink",
+                 "green gold pink", "blue gold pink"]
+        docs = [doc(key, text) for key, text in zip("abcde", texts)]
+        for term, aliases in [("pink", None), ("rose", {"rose": "pink"})]:
+            query = "red green blue gold " + term
+            for k in (4, 5):
+                result = search_with_cutoff(docs[::-1], query, scope="z10", k=k, aliases=aliases)
+                self.assertEqual(result, (list("abcde"[:k]), k == 4))
+
     def test_only_a_tie_across_the_limit_is_flagged(self):
         docs = [doc(f"d{i:02}", "copper orbit") for i in range(21)]
         for k in range(1, 21):

@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import math
 import re
+from collections import Counter
+from fractions import Fraction
 
 __all__ = ["search", "search_with_cutoff", "STOPWORDS"]
 
@@ -90,12 +92,14 @@ def search_with_cutoff(documents, question, *, scope, k, aliases=None):
     df = {t: sum(1 for _, tf in eligible if t in tf) for t in query}
     scored = []
     for doc_id, tf in eligible:
-        score = math.fsum(
-            math.log(1.0 + n / df[t])
-            for t in query
-            if t in tf
-        )
-        if score > 0.0:
+        # Compare products exactly. Summing rounded logs can split a tie
+        # between different sets of matching terms at the result limit.
+        counts = Counter(df[t] for t in query if t in tf)
+        if counts:
+            score = Fraction(
+                math.prod((n + freq) ** count for freq, count in counts.items()),
+                math.prod(freq ** count for freq, count in counts.items()),
+            )
             scored.append((-score, doc_id))
     scored.sort()
     tied = len(scored) > k and scored[k - 1][0] == scored[k][0]
