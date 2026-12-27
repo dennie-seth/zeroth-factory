@@ -1,5 +1,8 @@
 """Offline planning for one supervised worker. Signals never grant permission."""
 
+from bisect import bisect_left, bisect_right
+from datetime import datetime, time, timedelta
+
 
 def refill(catalog, jobs, minimum=3, target=5):
     """Offer only unseen entries from a previously reviewed, finite catalog."""
@@ -126,3 +129,41 @@ def phase_seconds(observations, *, start, end, first_claim=None, exhausted_at=No
                 bucket["missing"] -= seconds
                 bucket[label] = bucket.get(label, 0) + seconds
     return result
+
+
+def quiet_coverage(observations, *, start, end, effective_at, zone, until_hour,
+                   first_claim=None, exhausted_at=None, tolerance=390):
+    """Report all seconds and the subset in planned local morning downtime.
+
+    Pass a trusted timezone with unambiguous midnight and end hour. Times
+    are Unix seconds. An observation during downtime remains visible in
+    both reports. Never add the subset to the total. No scheduling effects.
+    """
+    if (type(effective_at) is not int or effective_at < 0 or zone is None
+            or type(until_hour) is not int or not 1 <= until_hour <= 23):
+        raise ValueError("invalid quiet hours")
+    samples = list(observations)
+    options = dict(first_claim=first_claim, exhausted_at=exhausted_at, tolerance=tolerance)
+    total = phase_seconds(samples, start=start, end=end, **options)
+    timestamps = [at for at, _ in samples]
+    quiet = {name: {"missing": 0} for name in total}
+    cursor = max(start, effective_at)
+    while cursor < end:
+        date = datetime.fromtimestamp(cursor, zone).date()
+        stop = datetime.combine(date, time(until_hour), zone)
+        midnight = datetime.combine(date + timedelta(days=1), time.min, zone)
+        for boundary in (stop, midnight):
+            if (boundary.utcoffset() is None or
+                    boundary.utcoffset() != boundary.replace(fold=1).utcoffset()):
+                raise ValueError("ambiguous or missing local boundary")
+        right = min(end, int(stop.timestamp()))
+        if cursor < right:
+            # Keep the samples bracketing both edges for partial intervals.
+            lo = max(0, bisect_right(timestamps, cursor) - 1)
+            hi = bisect_left(timestamps, right) + 1
+            part = phase_seconds(samples[lo:hi], start=cursor, end=right, **options)
+            for name, values in part.items():
+                for label, seconds in values.items():
+                    quiet[name][label] = quiet[name].get(label, 0) + seconds
+        cursor = int(midnight.timestamp())
+    return {"total": total, "quiet": quiet}

@@ -1,6 +1,44 @@
 import unittest
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from zeroth.standby import advance, advance_cumulative, classify, phase_seconds, refill
+from zeroth.standby import advance, advance_cumulative, classify, phase_seconds, quiet_coverage, refill
+
+
+class QuietCoverageTests(unittest.TestCase):
+    def test_quiet_subset_retains_observed_activity_and_receipt_split(self):
+        samples = [(t, "active") for t in range(0, 86401, 300)]
+        report = quiet_coverage(iter(samples), start=0, end=86400, effective_at=1801,
+                                zone=timezone.utc, until_hour=10, first_claim=2000,
+                                exhausted_at=35999)
+        self.assertEqual(report["quiet"], {
+            "before_claim": {"missing": 0, "active": 199},
+            "batch": {"missing": 0, "active": 33999},
+            "exhausted": {"missing": 0, "active": 1},
+        })
+        self.assertEqual(sum(x["active"] for x in report["total"].values()), 86400)
+
+    def test_midnight_and_end_are_half_open(self):
+        for start, end, effective, expected in [
+            (86399, 86401, 0, 1), (36000, 86400, 0, 0), (0, 36000, 36000, 0),
+            (0, 172800, 0, 72000), (0, 36000, 35999, 1),
+        ]:
+            result = quiet_coverage([], start=start, end=end, effective_at=effective,
+                                    zone=timezone.utc, until_hour=10)
+            self.assertEqual(result["quiet"]["before_claim"], {"missing": expected})
+
+    def test_clock_changes_use_elapsed_seconds(self):
+        try:
+            zone = ZoneInfo("Europe/Budapest")
+        except ZoneInfoNotFoundError:
+            self.skipTest("IANA timezone data unavailable")
+        for month, day, hours in [(3, 29, 9), (10, 25, 11)]:
+            start = int(datetime(2026, month, day, tzinfo=zone).timestamp())
+            options = dict(start=start, end=start + 43200, effective_at=0, zone=zone)
+            result = quiet_coverage([], until_hour=10, **options)
+            self.assertEqual(result["quiet"]["before_claim"]["missing"], hours * 3600)
+            with self.assertRaises(ValueError):
+                quiet_coverage([], until_hour=2, **options)
 
 
 class PhaseTests(unittest.TestCase):
