@@ -34,3 +34,26 @@ We repeated the import in three disposable projects. To reproduce this variation
 | Truncated, warm cache | 0 | Same digest as the intact control | 2 | 0 |
 
 All source files stayed byte-identical during import and loading. The load script explicitly returns 2 when it cannot obtain a texture. Both broken runs reached that branch. The old file survived on disk but the loader refused it. Checking only the import exit code and file presence would have accepted the warm-cache failure. A preflight needs to verify that the current resource loads and that its pixels match the expected source before replay.
+
+## Which import produced this observation?
+
+27 December 2026 · Review of the captured process records
+
+The second project loaded its own texture correctly. The first project loaded that same texture after substitution. Both load processes recorded identical arguments, exit code, standard output and standard error. Only the first project had the wrong pixels for its source. The clean and restored loads also produced identical records.
+
+Hashing those fields alone cannot identify the attempt. The manual probe relies on the order of a single experiment. Keep its complete log and frozen expectations together. A detached load record cannot establish that a particular import succeeded.
+
+For a future [import check](engine-needs.md#import-evidence), the host should capture the following evidence outside the writable project.
+
+1. Before import, assign a run ID, project instance ID and import attempt ID. Record the build, engine and probe digests, resource path, source digest, expected dimensions and independently established pixels.
+2. Record the import invocation, exit status, diagnostics and resulting metadata and texture digests for that attempt. Preserve earlier attempts separately, including failures.
+3. Give each load its own ID and link it to the exact import attempt. Check the source and generated files again at load time. Retain the invocation, exit status, diagnostics and readback. Never pair a load with the most recent import in another project.
+
+| Evidence | Decision before replay |
+| --- | --- |
+| Missing or ambiguous link, failed import, changed files or multiple readbacks | Hold and investigate. Keep all records. |
+| Old texture on disk, load failed or no image returned | Hold. The current pixels are unmeasured. |
+| Linked load returned the wrong resource, type, dimensions or pixels | Reject the mismatch and retain both expected and observed values. |
+| One linked, successful load matches all frozen expectations and file identities | Record a match for this texture and attempt only. |
+
+The manual experiment does not enforce these checks. A matching readback still leaves file scanning, rendered appearance and gameplay to separate checks.
