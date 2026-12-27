@@ -28,12 +28,45 @@ For example, a process restart can leave an unknown gap between two timed segmen
 Pass `include_timing=True` to `report` or `report_export` for two extra fields per session.
 `elapsed_ms` measures time from the first event to the last observed event, including retries.
 It is zero for a start alone and null for a missing trace.
-`longest_gap_ms` measures the largest interval between consecutive events of any kind.
+`longest_gap_ms` measures the largest interval between consecutive events in the supplied trace.
 It is null with fewer than two events. Neither field estimates time after the last event.
 
 A player who sends input every five seconds can still go a minute without reaching a milestone.
 The gap measures event spacing. It cannot tell whether the player was thinking or away.
 Completion times, stall counts and group totals stay unchanged.
+
+### What survives an export
+
+In the experimental recorder, each retained timestamp is rounded down to whole milliseconds
+relative to the session start. The reader then subtracts those timestamps. In this synthetic
+example, 2,200 microseconds between a press and a milestone appear as a 3 ms gap.
+
+| Raw event | Microseconds since start | Exported event | Milliseconds |
+| --- | ---: | --- | ---: |
+| Start | 0 | `start` | 0 |
+| Button press | 1,900 | `input` | 1 |
+| Button release | 2,100 | Omitted | — |
+| Game response | 3,500 | Omitted | — |
+| Milestone reached | 4,100 | `M` | 4 |
+| Explicit exit | 4,900 | `quit` | 4 |
+
+Run this example after the roster definition above. The packet is a synthetic reader input.
+For real sessions, pass the complete recorder export unchanged.
+
+```python
+from zeroth.sessions import report_export
+
+packet = dict(roster=roster, milestones=["M"], caveats=[],
+              traces={"s1": [[0, "start"], [1, "input"], [4, "M"], [4, "quit"]]})
+row = report_export(packet, threshold_ms=10000, include_timing=True)["sessions"][0]
+assert (row["elapsed_ms"], row["longest_gap_ms"]) == (4, 3)
+assert row["status"] == "abandoned" and row["completion_ms"] is None
+```
+
+The milestone and exit share a timestamp but retain their order. The gap contains two
+omitted events, so it cannot establish inactivity or response latency. Keep the original
+recording to check which input caused a response and how long it took. If capture stops
+after an omitted event, the reader can measure only through the last retained event.
 
 ## Synthetic check, 24 December 2026
 
