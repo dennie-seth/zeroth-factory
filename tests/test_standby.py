@@ -2,7 +2,42 @@ import unittest
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from zeroth.standby import advance, advance_cumulative, classify, phase_seconds, quiet_coverage, refill
+from zeroth.standby import (advance, advance_cumulative, classify, phase_seconds,
+                            quiet_coverage, refill, review_window)
+
+
+class ReviewWindowTests(unittest.TestCase):
+    def test_wait_and_earlier_expiry(self):
+        options = dict(now=1, expires=72000, checkpoint_seconds=300,
+                       zone=timezone.utc, until_hour=10)
+        for reset, expected in [(None, None), (0, (36000, 71700)), (38000, (38000, 71700)),
+                                (71700, None), (72000, None), (90000, None)]:
+            self.assertEqual(review_window(not_before=reset, **options), expected)
+        with self.assertRaises(ValueError):
+            review_window(not_before=False, **options)
+
+    def test_midnight_checkpoint_and_stale_reset(self):
+        options = dict(not_before=1, expires=172800, checkpoint_seconds=300,
+                       zone=timezone.utc, until_hour=10)
+        self.assertEqual(review_window(now=86099, **options), (86099, 86100))
+        for now in (86100, 86399, 86400, 122400):
+            self.assertEqual(review_window(now=now, **options), (122400, 172500))
+        options["expires"] = 122400
+        self.assertIsNone(review_window(now=86100, **options))
+
+    def test_retry_across_both_clock_changes(self):
+        try:
+            zone = ZoneInfo("Europe/Budapest")
+        except ZoneInfoNotFoundError:
+            self.skipTest("IANA timezone data unavailable")
+        for month, day in [(3, 29), (10, 25)]:
+            morning = int(datetime(2026, month, day, 10, tzinfo=zone).timestamp())
+            prior = int(datetime(2026, month, day - 1, 23, 59, tzinfo=zone).timestamp())
+            options = dict(now=prior, expires=morning + 900, checkpoint_seconds=300,
+                           zone=zone, until_hour=10)
+            for reset in (prior, morning - 1, morning + 1):
+                self.assertEqual(review_window(not_before=reset, **options),
+                                 (max(morning, reset), morning + 600))
 
 
 class QuietCoverageTests(unittest.TestCase):

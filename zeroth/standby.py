@@ -131,6 +131,45 @@ def phase_seconds(observations, *, start, end, first_claim=None, exhausted_at=No
     return result
 
 
+def _day_bounds(cursor, zone, until_hour):
+    if zone is None or type(until_hour) is not int or not 1 <= until_hour <= 23:
+        raise ValueError("invalid quiet hours")
+    date = datetime.fromtimestamp(cursor, zone).date()
+    morning = datetime.combine(date, time(until_hour), zone)
+    midnight = datetime.combine(date + timedelta(days=1), time.min, zone)
+    for boundary in (morning, midnight):
+        if (boundary.utcoffset() is None or
+                boundary.utcoffset() != boundary.replace(fold=1).utcoffset()):
+            raise ValueError("ambiguous or missing local boundary")
+    return int(morning.timestamp()), int(midnight.timestamp())
+
+
+def review_window(*, now, not_before, expires, checkpoint_seconds, zone, until_hour):
+    """Return (earliest recheck, start checkpoint by) in Unix seconds or None.
+
+    Use None for an unknown reset, now if no wait applies, or a verified
+    lower bound. Reserve time to save progress before expiry or midnight.
+    A window only suggests when to recheck grants, claims, pause and quota.
+    It never schedules or authorizes a launch.
+    """
+    if (any(type(t) is not int or t < 0 for t in (now, expires, checkpoint_seconds))
+            or not checkpoint_seconds):
+        raise ValueError("invalid timing")
+    if not_before is None:
+        return None
+    if type(not_before) is not int or not_before < 0:
+        raise ValueError("invalid wait")
+    cursor = max(now, not_before)
+    while cursor < expires:
+        morning, midnight = _day_bounds(cursor, zone, until_hour)
+        earliest = max(cursor, morning)
+        checkpoint = min(midnight, expires) - checkpoint_seconds
+        if earliest < checkpoint:
+            return earliest, checkpoint
+        cursor = midnight
+    return None
+
+
 def quiet_coverage(observations, *, start, end, effective_at, zone, until_hour,
                    first_claim=None, exhausted_at=None, tolerance=390):
     """Report all seconds and the subset in planned local morning downtime.
@@ -149,14 +188,8 @@ def quiet_coverage(observations, *, start, end, effective_at, zone, until_hour,
     quiet = {name: {"missing": 0} for name in total}
     cursor = max(start, effective_at)
     while cursor < end:
-        date = datetime.fromtimestamp(cursor, zone).date()
-        stop = datetime.combine(date, time(until_hour), zone)
-        midnight = datetime.combine(date + timedelta(days=1), time.min, zone)
-        for boundary in (stop, midnight):
-            if (boundary.utcoffset() is None or
-                    boundary.utcoffset() != boundary.replace(fold=1).utcoffset()):
-                raise ValueError("ambiguous or missing local boundary")
-        right = min(end, int(stop.timestamp()))
+        morning, midnight = _day_bounds(cursor, zone, until_hour)
+        right = min(end, morning)
         if cursor < right:
             # Keep the samples bracketing both edges for partial intervals.
             lo = max(0, bisect_right(timestamps, cursor) - 1)
@@ -165,5 +198,5 @@ def quiet_coverage(observations, *, start, end, effective_at, zone, until_hour,
             for name, values in part.items():
                 for label, seconds in values.items():
                     quiet[name][label] = quiet[name].get(label, 0) + seconds
-        cursor = int(midnight.timestamp())
+        cursor = midnight
     return {"total": total, "quiet": quiet}
