@@ -84,3 +84,45 @@ def advance_cumulative(previous, now, state, *, tolerance=390):
         sample["last_idle_at"] = now
     total = sample["confirmed_seconds"] + sample["possible_seconds"]
     return sample, [mark for mark in (900, 1800, 3600) if before < mark <= total]
+
+
+def phase_seconds(observations, *, start, end, first_claim=None, exhausted_at=None,
+                  tolerance=390):
+    """Split ordered (timestamp, state) samples by verified batch boundaries.
+
+    Supply the first claim and confirmed catalog exhaustion from independent
+    receipts for one finite batch. Omit an unobserved boundary. A final
+    delivery alone cannot establish exhaustion. Boundaries can lie outside
+    the reporting window. Each half-open phase records observed states,
+    ambiguous transitions (unknown) and gaps in observation (missing).
+    These are wall-clock seconds, never provider utilization or permission.
+    """
+    times = [start, end, tolerance] + [t for t in (first_claim, exhausted_at) if t is not None]
+    if any(type(t) is not int or t < 0 for t in times) or start >= end or not tolerance:
+        raise ValueError("invalid window")
+    if exhausted_at is not None and (first_claim is None or exhausted_at < first_claim):
+        raise ValueError("invalid batch order")
+
+    def clip(t):
+        return end if t is None else max(start, min(end, t))
+
+    claim, empty = clip(first_claim), clip(exhausted_at)
+    phases = (("before_claim", start, claim), ("batch", claim, empty),
+              ("exhausted", empty, end))
+    result = {name: {"missing": right - left} for name, left, right in phases}
+    previous = None
+    for at, state in observations:
+        if previous and at == previous["at"]:
+            raise ValueError("duplicate observation")
+        previous, _ = advance(previous, at, state, tolerance=tolerance)
+        gap = previous["seconds"]
+        if not gap or gap > tolerance:
+            continue
+        for name, left, right in phases:
+            seconds = min(right, at) - max(left, at - gap)
+            if seconds > 0:
+                bucket = result[name]
+                label = previous["interval"]
+                bucket["missing"] -= seconds
+                bucket[label] = bucket.get(label, 0) + seconds
+    return result

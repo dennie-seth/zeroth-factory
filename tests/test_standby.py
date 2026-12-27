@@ -1,6 +1,37 @@
 import unittest
 
-from zeroth.standby import advance, advance_cumulative, classify, refill
+from zeroth.standby import advance, advance_cumulative, classify, phase_seconds, refill
+
+
+class PhaseTests(unittest.TestCase):
+    def test_one_interval_across_both_receipts_and_partial_day_edges(self):
+        samples = [(t, "active") for t in range(0, 87000, 300)]
+        report = phase_seconds(samples, start=10, end=86410, first_claim=90, exhausted_at=180)
+        self.assertEqual(report, {
+            "before_claim": {"active": 80, "missing": 0},
+            "batch": {"active": 90, "missing": 0},
+            "exhausted": {"active": 86230, "missing": 0},
+        })
+
+    def test_missing_and_unknown_do_not_imply_idle(self):
+        samples = [(10, "active"), (20, "unknown"), (40, "active"), (50, "active")]
+        report = phase_seconds(samples, start=0, end=60, first_claim=0,
+                               exhausted_at=15, tolerance=10)
+        self.assertEqual(report["batch"], {"missing": 10, "unknown": 5})
+        self.assertEqual(report["exhausted"], {"missing": 30, "active": 10, "unknown": 5})
+
+    def test_boundaries_require_evidence(self):
+        for extra, name in [({}, "before_claim"), (dict(first_claim=1), "batch"),
+                            (dict(first_claim=1, exhausted_at=2), "exhausted")]:
+            report = phase_seconds([], start=10, end=20, **extra)
+            self.assertEqual(report[name], {"missing": 10})
+        for extra in [dict(exhausted_at=5), dict(first_claim=6, exhausted_at=5),
+                      dict(first_claim=False), dict(tolerance=0)]:
+            with self.assertRaises(ValueError):
+                phase_seconds([], start=0, end=10, **extra)
+        for times in [(4, 4), (4, 3)]:
+            with self.assertRaises(ValueError):
+                phase_seconds([(t, "active") for t in times], start=0, end=10)
 
 
 class StandbyTests(unittest.TestCase):
