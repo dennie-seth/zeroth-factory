@@ -3,11 +3,33 @@ import json
 from pathlib import Path
 import unittest
 
-from zeroth.retrieval import search
+from zeroth.retrieval import search, search_with_cutoff
 
 
 def doc(i, text, scope="z10", status="active", access="public"):
     return [i, scope, status, access, text]
+
+
+class CutoffTests(unittest.TestCase):
+    def test_only_a_tie_across_the_limit_is_flagged(self):
+        docs = [doc(f"d{i:02}", "copper orbit") for i in range(21)]
+        for k in range(1, 21):
+            expected = [r[0] for r in docs[:k]]
+            with self.subTest(k=k):
+                for rows, tied in [(docs[:k], False), (docs[k::-1], True),
+                                   (docs[:k] + [doc("weak", "orbit")], False)]:
+                    result = search_with_cutoff(rows, "copper orbit", scope="z10", k=k)
+                    self.assertEqual(result, (expected, tied))
+                    self.assertEqual(search(rows, "copper orbit", scope="z10", k=k), expected)
+
+    def test_cutoff_uses_only_eligible_matches_and_respects_aliases(self):
+        docs = [doc("a", "orbit"), doc("b", "path"), doc("c", "orbit", scope="other"),
+                doc("d", "orbit", status="pending"), doc("e", "orbit", access="restricted")]
+        self.assertEqual(search_with_cutoff(docs, "orbit", scope="z10", k=1), (["a"], False))
+        self.assertEqual(search_with_cutoff(docs, "orbit", scope="z10", k=1,
+                                            aliases={"path": "orbit"}), (["a"], True))
+        for query in ("the", "unrelated"):
+            self.assertEqual(search_with_cutoff(docs, query, scope="z10", k=1), ([], False))
 
 
 DOCS = [

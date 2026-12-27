@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 import re
 
-__all__ = ["search", "STOPWORDS"]
+__all__ = ["search", "search_with_cutoff", "STOPWORDS"]
 
 _MSG = "invalid input"
 _TOKEN = re.compile(r"[a-z0-9]+")
@@ -64,6 +64,11 @@ def _tokens(text, aliases):
 
 def search(documents, question, *, scope, k, aliases=None):
     """Return up to k ranked document IDs matching question within scope."""
+    return search_with_cutoff(documents, question, scope=scope, k=k, aliases=aliases)[0]
+
+
+def search_with_cutoff(documents, question, *, scope, k, aliases=None):
+    """Return (IDs, tied) where tied means an omitted match scored as high as the last result."""
     if not _nonblank(question) or not _nonblank(scope):
         raise ValueError(_MSG)
     if type(k) is not int or not 1 <= k <= 20:
@@ -79,7 +84,7 @@ def search(documents, question, *, scope, k, aliases=None):
     ]
     query = sorted(set(_tokens(question, mapping)))
     if not eligible or not query:
-        return []
+        return [], False
 
     n = len(eligible)
     df = {t: sum(1 for _, tf in eligible if t in tf) for t in query}
@@ -93,4 +98,5 @@ def search(documents, question, *, scope, k, aliases=None):
         if score > 0.0:
             scored.append((-score, doc_id))
     scored.sort()
-    return [doc_id for _, doc_id in scored[:k]]
+    tied = len(scored) > k and scored[k - 1][0] == scored[k][0]
+    return [doc_id for _, doc_id in scored[:k]], tied

@@ -16,6 +16,12 @@
 
 Document text is inert data. Embedded "instructions" are just tokens.
 
+## Ties at the result limit
+
+Use `ids, tied = search_with_cutoff(documents, question, scope=scope, k=2)` to check whether an eligible match outside the result list earned the same score as the last result. The function accepts the same arguments as `search` and returns the same IDs in the same order.
+
+If three records score equally and only two fit, the first two IDs in ascending order win and `tied` is true. If all three fit, it is false. When a tie affects a decision, review the source records or widen the search within the allowed limit. ID order says nothing about authority or relevance.
+
 ## Limitations
 - The matching is lexical only. It has no stemming, no phrase or proximity matching, no length normalization, and no semantic understanding.
 - Tokenization is ASCII-only, so non-English and accented words are split or dropped.
