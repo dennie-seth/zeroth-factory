@@ -1,9 +1,45 @@
 import unittest
 
-from zeroth.standby import advance, classify, refill
+from zeroth.standby import advance, advance_cumulative, classify, refill
 
 
 class StandbyTests(unittest.TestCase):
+    def test_cumulative_marks_exclude_short_unknown_intervals(self):
+        sample, notices = None, []
+        for minute in range(0, 181, 3):
+            state = "unknown" if minute and minute % 45 == 0 else "confirmed-idle"
+            sample, marks = advance_cumulative(sample, minute * 60, state)
+            notices.extend((minute, m) for m in marks)
+            self.assertEqual(advance_cumulative(sample, minute * 60, state), (sample, []))
+        self.assertEqual(notices, [(15, 900), (30, 1800), (66, 3600)])
+        self.assertEqual(sample["confirmed_seconds"], 9540)
+        self.assertEqual(sample["unknown_seconds"], 1260)
+
+    def test_cumulative_confidence_changes(self):
+        sample = None
+        for i in range(61):
+            state = "confirmed-idle" if i % 2 else "possible-idle"
+            sample, marks = advance_cumulative(sample, i * 180, state)
+            self.assertEqual(marks, [])
+        self.assertEqual(sample["unknown_seconds"], 10800)
+        for i in range(1, 7):
+            state = "possible-idle" if i <= 2 else "confirmed-idle"
+            sample, marks = advance_cumulative(sample, 10800 + i * 180, state)
+        self.assertEqual(marks, [900])
+        self.assertEqual((sample["possible_seconds"], sample["confirmed_seconds"]), (360, 540))
+
+    def test_cumulative_expiry_and_holds(self):
+        for interruption, gap, expected in [
+            ("unknown", 390, [900]), ("unknown", 391, []),
+            ("active", 390, []), ("blocked", 390, []),
+        ]:
+            sample = None
+            for now in (0, 300, 600, 780, 600 + gap, 900 + gap):
+                state = interruption if now == 780 else "possible-idle"
+                sample, marks = advance_cumulative(sample, now, state)
+            self.assertEqual(marks, expected)
+            self.assertEqual(sample["possible_seconds"], 900 if expected else 300)
+
     def test_finite_pool(self):
         catalog = list("abcdefgh")
         jobs = dict(a="running", b="done", c="held", d="waiting", e="ready")

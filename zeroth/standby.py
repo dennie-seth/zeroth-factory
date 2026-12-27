@@ -54,3 +54,33 @@ def advance(previous, now, state, *, tolerance=390):
               if prior["at"] < since + delay <= now]
     interval = state if gap <= tolerance and prior["state"] == state else "unknown"
     return dict(at=now, since=since, state=state, interval=interval, seconds=gap), events
+
+
+def advance_cumulative(previous, now, state, *, tolerance=390):
+    """Track an independent episode using only this function's prior sample.
+
+    Marks combine possible and confirmed intervals for investigation only.
+    They neither establish confirmed idle time nor authorize recovery.
+    Episode totals reset on activity, holds or expiry. Use interval and
+    seconds for full history coverage, including gaps across resets.
+    """
+    sample, _ = advance(previous, now, state, tolerance=tolerance)
+    if sample is previous:
+        return previous, []
+    last = previous["last_idle_at"] if previous else None
+    before = 0
+    if state in ("active", "blocked") or last is None or now - last > tolerance:
+        sample.update(since=now, confirmed_seconds=0, possible_seconds=0,
+                      unknown_seconds=0, last_idle_at=None)
+    else:
+        before = previous["confirmed_seconds"] + previous["possible_seconds"]
+        sample.update(since=previous["since"], last_idle_at=last)
+        for label, key in (("confirmed-idle", "confirmed_seconds"),
+                           ("possible-idle", "possible_seconds"),
+                           ("unknown", "unknown_seconds")):
+            delta = sample["seconds"] if sample["interval"] == label else 0
+            sample[key] = previous[key] + delta
+    if state in ("confirmed-idle", "possible-idle"):
+        sample["last_idle_at"] = now
+    total = sample["confirmed_seconds"] + sample["possible_seconds"]
+    return sample, [mark for mark in (900, 1800, 3600) if before < mark <= total]
